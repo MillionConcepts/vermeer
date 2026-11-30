@@ -42,7 +42,6 @@ class Step:
             hardware=None,
     ):
         self.id = id
-        self.hardware = hardware
         self.params = params
         self.input_refs = input_refs or {}    # dicts of DataRef objects
         self.output_refs = output_refs or {}  # dicts of DataRef objects
