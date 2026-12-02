@@ -9,5 +9,6 @@ dependencies:
   - astropy
   - pdr  # for loading files
   - pip
-  - pip:
-      - -e .
+  - pyarrow
+#  - pip:
+#      - -e .
