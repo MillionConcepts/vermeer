@@ -1,0 +1,12 @@
+hardware: 'nz9'
+
+detector_size: (5520, 8280)
+
+sensor_type: 'CMOS'
+
+flat_field: "nkz9_flatfield.fits"
+
+flat_op: "multiply"
+
+
+
