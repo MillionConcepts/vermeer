@@ -19,6 +19,13 @@ yaml_schema_version:
   type: str
   required: True
 
+# Hardware ID. A string identifying the sensor used.
+# If one isn't provided, hardware defaults / params can't be
+# used.
+hardware_id:
+  type: str
+  required: False
+
 # Defines path or paths at which static calibration
 # files are located.
 calibration_directory:

@@ -1,7 +1,7 @@
 from pathlib import Path
 import yaml
 from .step import Step
-from . import __version__, SCHEMA_DIR
+from . import __version__, SCHEMA_DIR, HARDWARE_DIR
 from .errors import ConfigError
 from datetime import datetime
 from .data_ref import DataRef
@@ -19,55 +19,52 @@ class PipelineConfig:
     """
     Class for the configuration of a whole run. Stores and adds to pipeline
     configurations indicated in the original config file. Supplements with
-    defaults in hardware config file or
-    """
+    defaults in hardware config file or step defaults.
 
+    Many attributes depend on the given config schema file and config file.
+    """
     def __init__(self, config_file):
 
-        # generate random run ID version here? time or more random than that?
+        # for now, run ID is just date / time. could have run ID be a
+        # CLI option.
         self.run_ID = datetime.now().strftime("%Y%m%dT%H%M%SZ")
 
-        # read config file
-        self.config_file = Path(config_file)
+        # problems found in the config curing verification.
+        self.config_problems = {}
+
+        # read given config file
+        self.config_file = Path(config_file).resolve()
         config = read_yaml(self.config_file)
 
-        # problems found in the config, as a nested dict that mirrors the
-        # config file. keys reflect structure of the config file.
-        self.config_problems = {}
-        # problem report doesn't exist at this path unless you call
-        # write_problems
-        self.problem_report_path = self.config_file.with_name(
-            f"{self.config_file.stem}_problems.yaml"
-        )
-        self.modified_config_path = self.config_file.with_name(
-            f"{self.config_file.stem}_modified.yaml"
-        )
+        # check schema version and load schema YML
+        self.schema = self.get_schema(config)
 
-        # software version from config
-        self.pipeline_software_version = config.get("pipeline_software_version")
-        if self.pipeline_software_version != __version__:
-            self.add_problem(
-                "pipeline_software_version",
-                problem=f"Version indicated by the config, "
-                        f"{self.pipeline_software_version}, does not match"
-                        f"the current software version, {__version__}."
-            )
+        # check software version
+        self.software_version = self.check_software_version(config)
 
-        # load yaml schema file
-        self.schema_version = str(config.get("yaml_schema_version"))
-        self.schema_path = SCHEMA_DIR / f"config_schema_{self.schema_version}.yaml"
-        self.schema = read_yaml(self.schema_path)
+        # check for keys in the config that are not in the schema (these
+        # are top level keys, not steps). we do not add attributes to
+        # the PipelineConfig object that are not defined in the given schema.
+        for key in config:
+            if key not in self.schema:
+                self.add_problem(key,
+                                 problem=f"{key} not defined in the given "
+                                         f"config schema version, "
+                                         f"{self.schema_version}."
+                                 )
 
-        # checks basic config things, then set attributes from config
-        config = self.check_config_schema(config, self.schema)
+        # for keys that ARE defined in the config schema, check their values
+        # match the schema and set it as attribute if the checks pass.
+        for key, schema_rule in self.schema.items():
+            # we don't want to set / check calibration steps here.
+            # the Step definitions we check against are not in the
+            # config schema file.
+            if key != 'calibration_steps':
+                self.set_config_value(key, schema_rule, config)
 
-        # set dirs
-        #TODO? modify output dir to point to run folder with run ID in the name?
-        self.default_output_directory = config.get("default_output_directory")
-        self.default_input_directory = config.get("default_input_directory")
-        self.calibration_directory = config.get("calibration_directory")
-
-        self.optimize_memory = config.get("optimize_memory")
+        # load hardware if a hardware ID is given, otherwise hardware will be
+        # an empty dict
+        self.hardware = self.load_hardware(getattr(self, "hardware_id", None))
 
         for key, value in config.items():
             # this will overwrite anything previously set (e.g. schema_version)
@@ -96,8 +93,33 @@ class PipelineConfig:
         if self.config_problems:
             raise ConfigError(self.format_problems())
 
+    def load_hardware(self, hardware_id: str) -> dict:
+        """
+        Load hardware info as dict from YAML. If no hardware file, return
+        empty dict.
+        """
+        if hardware_id is None:
+            return {}
+        # perhaps this path standard should be defined somewhere more obvious
+        hardware_path = HARDWARE_DIR / f"{self.hardware_id}.yml"
+        if not hardware_path.is_file():
+            self.add_problem(
+                "hardware_id",
+                problem=f"Hardware code {self.hardware_id} is not a valid"
+                        f"hardware file ({self.hardware_path}) in"
+                        f" {HARDWARE_DIR}."
+            )
+            return {}
+        try:
+            return read_yaml(hardware_path)
+        except ConfigError as e:
+            self.add_problem(
+                "hardware_id",
+                problem=f"Hardware file can't be read correctly: {e}."
+            )
+            return {}
 
-    def add_step(self, step):
+    def add_step(self, step, step_num):
 
         # check each step in the config has the required components. this is
         # a check against the config YAML schema, not each step subclass.
@@ -113,7 +135,7 @@ class PipelineConfig:
         if 'id' not in step.keys():
             step_id = step.get("step")
         else:
-            step_id = step.get("id")
+            step_id = "s"+str(step_num)
         if step.get("id") in [s.id for s in self.steps]:
             self.add_problem(
                 step_id, "id",
@@ -365,7 +387,6 @@ class PipelineConfig:
             cleaned_params[key] = value
         return cleaned_params
 
-
     def check_config_type(self, config_value, config_type):
         """
         Check type of given config against config YAML. Reference a dict
@@ -466,13 +487,12 @@ class PipelineConfig:
 def read_yaml(yaml_path):
     """Use pyyaml to read in config files, schema files etc in YAML."""
     if not yaml_path.is_file():
-        raise ConfigError(f"No config file was found at: {yaml_path}")
+        raise ConfigError(f"No file was found at: {yaml_path}")
     try:
         config = yaml.safe_load(yaml_path.read_text())
     except yaml.YAMLError as e:
         # pyyaml specific errors
         raise ConfigError(f"{yaml_path} is not valid YAML: {e}") from e
     if not isinstance(config, dict):
-        raise ConfigError(f"{yaml_path} did not load as a valid dict for "
-                          f"pipeline configuration.")
+        raise ConfigError(f"{yaml_path} did not load as a valid dict.")
     return config
