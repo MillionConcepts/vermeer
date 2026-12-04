@@ -113,6 +113,7 @@ class ImageModel(DataModel):
         # (which, ideally, should never happen at this point)
         hdu.writeto(filepath)
 
+    @classmethod
     def read_nz9format(cls, filepath):
         """
         Special function for reading in a Nikon Z9 data format not readable
@@ -147,8 +148,10 @@ class TableModel(DataModel):
         # object. really idk what metadata would be most important for tables.
         # or if we should combine all of those? obviously tables read in via
         # pdr will have their own metadata
-        if filepath.suffix in ['.csv', '.tab']:
+        if filepath.suffix == '.csv':
             data = pd.read_csv(filepath)
+        if filepath.suffix == '.tab':
+            data = pd.read_fwf(filepath)
         # there is no metadata like in a FITS hdr for csv / tab / parquet,
         # so return empty dict rn
         metadata = {}

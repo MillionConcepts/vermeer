@@ -4,6 +4,9 @@ class Param:
     Class for describing the expectations of a paramter passed to a step.
     We check given config parameter values against the param class instance.
 
+    Generally Params are single values (a string, an int, etc). They are not
+    images or tables. Those should be labeled as Inputs for a Step.
+
     If a config file does not provide a required param value, we check for a
     hardware default in the given hardware file, then check for a default in
     the param instance for the specific step.
@@ -12,8 +15,6 @@ class Param:
         type: Data type of the parameter (str etc).
         options: If only a limited number of inputs are acceptable, list all
             options.
-        is_file: If the parameter should be a path, such as to a calibration
-            file.
         required: If the parameter is not required to be filled, set to False.
         param_default: If the parameter for the step can have a default,
             regardless of hardware, image type, etc.
@@ -25,27 +26,55 @@ class Param:
             self,
             type,
             options=None,
-            is_file=False,
-            required=False,
+            required=True,
             param_default=None,
             hardware_default=None,
             constraints=(),
     ):
         self.type = type
         self.options = options
-        self.is_file = is_file
         self.required = required
         self.param_default = param_default
         self.hardware_default = hardware_default
         self.constraints = constraints
 
     def check(self, val):
+        """
+        Check a given param value is valid against its param description.
+        """
         if type(val) is not self.type:
             return val, (f"expected {self.type.__name__}, "
                          f"got {type(val).__name__}.")
         if self.options and val not in self.options:
             return val, f"{val} not in list of options: {self.options}."
+        for constraint in self.constraints:
+            try:
+                valid = constraint(val)
+            except Exception
         return val, None
+
+
+class Input:
+    """
+    Class for describing what we expect in an input file (much like Param,
+    above). These are for tables or images used by steps.
+
+    Attributes:
+        model_type: How we expect the input file to load (ndarray = ImageModel,
+            or TableModel for pandas DataFrame).
+        required: Is this file input required?
+        hardware_default: keyword for a default file name in a hardware file.
+            Ex: 'flat_field' for a flatfield file. Same as hardware_default
+            in Param.
+    """
+    #TODO: Because Param also has hardware_default, may be worthwhile to make
+    #   Param and Input subclasses of some broader class like StepInputs
+    def __init__(self, datamodel, required=True, hardware_default=None):
+        self.datamodel = datamodel
+        self.required = required
+    #TODO: do we want required to take precedence over hardware_default?
+    #   if there is a hardware default, but it's not required, what do we do?
+        self.hardware_default = hardware_default
 
 
 class Step:
@@ -62,24 +91,26 @@ class Step:
         inherit: What outputs inherit metadata from what inputs.
     """
 
+    # for collecting step names across all subclasses
     all_steps = {}
+
     params = {}
+    inputs = {}
+    outputs = {}
+    inherit = {}
+    hardware_inputs = {}
 
     def __init__(
             self,
             step_id,
-            params,
+            param_vals,
             input_refs=None,
             output_refs=None,
     ):
         self.step_id = step_id
-        self.params = params
+        self.param_vals = param_vals
         self.input_refs = input_refs or {}    # dicts of DataRef objects
         self.output_refs = output_refs or {}  # dicts of DataRef objects
-        self.inherit = {}
-
-        for key, value in params.items():
-            setattr(self, key, value)
 
     def __init_subclass__(cls, **kwargs):
         """ For every step subclass, load to step registry."""

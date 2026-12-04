@@ -1,24 +1,48 @@
 
 from ..step import Step, Param
-from ..data_model import DataModel # doesn't exist yet
+from ..data_model import ImageModel
 
 class FlatField(Step):
-    """ Flat field an image using a pre-existing flat field."""
+    """
+    Flat field an image using a pre-existing flat field.
+
+    params:
+        -flat_op: How we apply the flat. Takes two options, 'multiply' or
+        'divide'. Defaults to value of 'flat_op' in hardware.
+    inputs:
+        -image: ImageModel. Must be the same shape / size as flat field.
+        -flat: ImageModel, defaults to value of 'flat_field' in hardware.
+    outputs:
+        - image: ImageModel, inherits metadata from input image.
+
+    Example step in a config file:
+        - id: labflat
+          step: flat_field
+          inputs:
+            image: data.fits
+
+    In this example, the flat_op param and flat input will be set to the
+    defaults in the relevant hardware file because they both have
+    hardware_default values.
+    """
     params = {
-        'flatfield': Param(str, is_file=True),
-        'flat_op': Param(str, options=("multiply", "divide")),
+        'flat_op': Param(type= str,
+                        options=('multiply', 'divide'),
+                        hardware_default ='flat_op'
+                         ),
     }
-    inputs = {'image'}
-    outputs = {'image'}
+    inputs = {
+        'image': Input(ImageModel),
+        'flat': Input(ImageModel, hardware_default='flat_field')
+    }
+    outputs = {'image': ImageModel}
+    inherits = {'image':'image'}
+    # for tracking metadata inheritance. below we are NOT using it to assign
+    # metadata, so this methodology needs work.
 
-    def process(self, image):
-        # will open flat file with pdr probs
-        flat = DataModel.read(self.flatfield).data
-        if self.flat_op == 'multiply':
+    def process(self, image, flat, flat_op):
+        if flat_op == 'multiply':
             data = image.data * flat
-        elif self.flat_op == 'divide':
+        elif flat_op == 'divide':
             data = image.data / flat
-        return {"image": DataModel(data, image.meta)}
-
-# class MakeFlatField(Step):
-#     """ Make a flat field from inputs."""
+        return {'image': ImageModel(data, image.meta)}

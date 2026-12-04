@@ -42,6 +42,13 @@ retain_on_failure:
   type: bool
   required: True
 
+# If true, don't keep data that will be used later in memory
+# between steps.
+optimize_memory:
+  type: bool
+  required: False
+  default: false
+
 # An ordered list of calibration processing steps to run.
 # We could list them a different way (eg [x, y, z])
 calibration_steps:

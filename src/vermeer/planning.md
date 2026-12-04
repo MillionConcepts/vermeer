@@ -31,6 +31,14 @@ We use the attributes of each Param to check against what is written in the give
   - Required: require param to run step process?
   - Default: default value
 
+Logic for loading params: 
+1. if config file gives a param value & it is valid -> use it 
+  a. if the value is a value, use it
+  b. if it's a path / key combo, check the input exists as a DataRef or make the DataRef 
+2. if a param isn't in the config file and isn't required, skip 
+3. if it's required and there is a hardware_default key that has a match in the hardware file, use it 
+4. if it's required and there's a default in param_default, use that 
+
 **Class DataRef**
 
 Class for holding information about input or output files used / produced by the pipeline.
