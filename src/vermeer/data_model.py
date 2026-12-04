@@ -34,14 +34,14 @@ class DataModel:
         """ Read in file & choose correct data model (table or image)."""
         #TODO: how to check if it's a csv or tab file with a PDS label, in
         # which case PDR can read it?
-        if path.suffix in [".csv", ".parquet", ".tab"]:
+        if filepath.suffix in [".csv", ".parquet", ".tab"]:
             return TableModel.read_table(filepath)
         #TODO: this doesn't exist yet and the suffix is made up
-        if path.suffix = "nz9":
+        if filepath.suffix == "nz9":
             return ImageModel.read_nz9format(filepath)
-        # if it's not nz9 format and it's not parquet, assume we can read with
+        # if it's not nz9 format, and it's not parquet, assume we can read with
         # PDR until proven otherwise
-        return read_with_pdr(filepath, extension)
+        return cls.read_with_pdr(filepath, extension)
 
     @classmethod
     def read_with_pdr(cls, filepath, extension):
@@ -51,7 +51,7 @@ class DataModel:
         """
         pdr_object = pdr.read(filepath)
         chosen_extension = find_extension(pdr_object, extension)
-        data = pdr_object[chosen_extensioin] # loads the required data
+        data = pdr_object[chosen_extension] # loads the required data
         metadata = pdr_object.metadata
         # pdr returns ndarrays for images and pd DataFrames for tables
         if isinstance(data, np.ndarray):
@@ -61,7 +61,8 @@ class DataModel:
 
     def get_value(self, key, default=None):
         """ Get value etc from header or metadata."""
-        # flatten dict and look for key? copy PDR metaget probably
+        # flatten dict and look for key? copy PDR metaget probablyv
+        value = None
         return value
 
 def find_extension(pdr_object, extension=None):
@@ -121,7 +122,7 @@ class ImageModel(DataModel):
         """
         data = np.ndarray()
         metadata = {}
-        return clas(data, metadata=metadata)
+        return cls(data, metadata=metadata)
 
 class TableModel(DataModel):
     """
@@ -130,7 +131,7 @@ class TableModel(DataModel):
     """
 
     def write(self, filepath):
-        """ Write table to parquet file.""""
+        """ Write table to parquet file."""
         #TODO: ignoring metadata writing for tables rn
         self.data.to_parquet(filepath, index=False)
 
@@ -145,7 +146,7 @@ class TableModel(DataModel):
         # and parquet also stores file metadata
         # tables loaded with pyarrow have schema, schema.metadata, and there
         # is also the pyarrow pq.read_metadata which returns a FileMetaData
-        # object. really idk what metadata would be most important for tables.
+        # object. really IDK what metadata would be most important for tables.
         # or if we should combine all of those? obviously tables read in via
         # pdr will have their own metadata
         if filepath.suffix == '.csv':

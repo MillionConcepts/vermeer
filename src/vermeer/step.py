@@ -1,10 +1,10 @@
 
 class Param:
     """
-    Class for describing the expectations of a paramter passed to a step.
+    Class for describing the expectations of a parameter passed to a step.
     We check given config parameter values against the param class instance.
 
-    Generally Params are single values (a string, an int, etc). They are not
+    Generally Params are single values (a string, an int, etc.). They are not
     images or tables. Those should be labeled as Inputs for a Step.
 
     If a config file does not provide a required param value, we check for a
@@ -12,14 +12,14 @@ class Param:
     the param instance for the specific step.
 
     Attributes:
-        type: Data type of the parameter (str etc).
+        type: Data type of the parameter (str etc.).
         options: If only a limited number of inputs are acceptable, list all
             options.
         required: If the parameter is not required to be filled, set to False.
         param_default: If the parameter for the step can have a default,
             regardless of hardware, image type, etc.
         hardware_default: Keyword for a default param value in a hardware file.
-        constraints: Tuple of lambda functiona for checks on the param, such
+        constraints: Tuple of lambda function for checks on the param, such
             as a  min / max value. All constraints must pass.
     """
     def __init__(
@@ -50,7 +50,9 @@ class Param:
         for constraint in self.constraints:
             try:
                 valid = constraint(val)
-            except Exception
+            except Exception as e:
+                print(e)
+                # logging / error handling here
         return val, None
 
 
@@ -121,10 +123,11 @@ class Step:
         # this is how we check if a step is a real step
         Step.all_steps[cls.step_name] = cls
 
-    def run(self, **inputs):
-        result = self.process(**inputs)
-        # check outputs here?
-        return result
+    # rn orchestrator goes straight to step instance process
+    # def run(self, **inputs):
+    #     result = self.process(**inputs)
+    #     # check outputs here?
+    #     return result
 
     # def describe():
     #     # Describe inputs / outputs / parameters of each step for cli

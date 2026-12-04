@@ -67,6 +67,8 @@ class PipelineConfig:
         self.default_input_directory = config.get("default_input_directory")
         self.calibration_directory = config.get("calibration_directory")
 
+        self.optimize_memory = config.get("optimize_memory")
+
         for key, value in config.items():
             # this will overwrite anything previously set (e.g. schema_version)
             setattr(self, key, value)
