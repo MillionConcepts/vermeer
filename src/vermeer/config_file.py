@@ -1,11 +1,11 @@
 from pathlib import Path
 import yaml
 import re
-from .step import Step
+from .step import Step, Param, Input
 from . import __version__, SCHEMA_DIR, HARDWARE_DIR
 from .errors import ConfigError
 from datetime import datetime
-from .data_ref import DataRef
+from .data_ref import DataRef, MetadataRef
 from data_model import ImageModel, TableModel
 
 SCHEMA_TYPE_OPTIONS = {
@@ -108,7 +108,7 @@ class PipelineConfig:
         """
         Load schema for a config file from the schema ID'd by the config file.
         If there is no given schema, we can't check the rest of the config
-        file.
+        file. Raises an error when the rest of the config cannot be checked.
         """
         if schema_version is None:
             self.add_problem("schema_version",
@@ -116,7 +116,7 @@ class PipelineConfig:
                                      f"further check the given config, please "
                                      f"add a valid schema_version."
                              )
-            return schema_version, {}
+            raise self.config_roadblock()
         # perhaps this path standard should be defined somewhere more obvious
         schema_path = SCHEMA_DIR / f"config_schema_{schema_version}.yml"
         if not schema_path.is_file():
@@ -125,29 +125,32 @@ class PipelineConfig:
                                      f"further check the given config, please "
                                      f"add a valid schema_version."
             )
-            return schema_version, {}
+            raise self.config_roadblock()
         try:
-            return read_yaml(schema_path)
+            return schema_version, read_yaml(schema_path)
         except ConfigError as e:
             self.add_problem(
                 "schema_version",
                 problem=f"Schema file can't be read correctly: {e}."
             )
-            return schema_version, {}
+            raise self.config_roadblock()
 
     def check_software_version(self, software_version: str | None):
         """
         Check input config software version against current software version.
+        Raises an error when the rest of the config cannot be checked.
         """
         if software_version is None:
             self.add_problem("pipeline_software_version",
                              problem=f"Software version required to proceed."
                              )
+            raise self.config_roadblock()
         if software_version != __version__:
             self.add_problem("pipeline_software_version",
                              problem=f"Config is for v. {software_version}, "
                                      f"but this is v. {__version__}."
                              )
+            raise self.config_roadblock()
         return software_version
 
     def get_hardware(self, hardware_id: str | None) -> dict:
@@ -166,7 +169,8 @@ class PipelineConfig:
                 "hardware_id",
                 problem=f"Hardware code {hardware_id} is not a valid"
                         f"hardware file ({hardware_path}) in"
-                        f" {HARDWARE_DIR}."
+                        f" {HARDWARE_DIR}. Checking the rest of the config"
+                        f" as though there is no hardware file."
             )
             return {}
         try:
@@ -174,7 +178,9 @@ class PipelineConfig:
         except ConfigError as e:
             self.add_problem(
                 "hardware_id",
-                problem=f"Hardware file can't be read correctly: {e}."
+                problem=f"Hardware file can't be read correctly: {e}. "
+                        f"Checking the rest of the config as though there is"
+                        f" no hardware file."
             )
             return {}
 
@@ -223,19 +229,18 @@ class PipelineConfig:
             step_id = step["step_id"]
             if step_id in [s.id for s in self.steps]:
                 step_id = "step_"+str(step_num)+"_"+step["step_id"]
-                self.add_problem("calibration_steps", step_id,
-                                 problem=f"Duplicate step_id assigned for "
-                                         f"this step, a previous step also"
-                                         f"used {step['step_id']}."
-                                 )
-
+                self.add_problem(
+                    "calibration_steps", step_id, "step_id",
+                    problem=f"Duplicate step_id assigned for this step, a "
+                            f"previous step also used {step['step_id']}. Step"
+                            f"was renamed to {step_id}."
+                )
         for key in step.keys():
             if key not in self.schema['step_requirements']:
                 self.add_problem("calibration_steps", step_id, key,
                                  problem=f"{key} is not a valid input for a "
                                          f"calibration step."
                                  )
-
         # use "step" key to point to a Step subclass, if there isn't a valid
         # one, don't proceed with add_step to the step list
         step_name = step.get("step") or None
@@ -270,7 +275,7 @@ class PipelineConfig:
         params = self.get_params(
             step_class,
             step.get("params") or {},
-            inputs,
+            step.get("inputs") or {},
             step_id
         )
         # append an instance of the step class to the steps list
@@ -450,22 +455,49 @@ class PipelineConfig:
                                 "use."
                     )
                 continue
-            value = self.check_param(
-                step_class, param, value, inputs, step_id, key
-            )
+            value = self.check_param(param, value, inputs, step_id, key)
             if value is None:
                 continue
             cleaned_params[key] = value
         return cleaned_params
 
-    def check_param(self, step_class, param, value, inputs, step_id, key):
+    def check_param(self, param: Param, value, inputs, step_id, key):
         """
-        Compare a param's given value against what we expect. Some input
-        params will be references to metadata from input files. We do not
-        evaluate params that are metadata references while constructing
-        PipelineConfig, because it may or may not exist yet.
+        Compare a param's given value against what we expect.
+
+        Returns a param value, None if there's a problem, or a MetadataRef
+        if the given param will be evaluated from input metadata at run time.
         """
-        #TODO: fill this in, wrap .check function of Param class
+        if isinstance(value, dict):
+            # check for a metadata reference, instead of a straight param
+            # value. check against the input values (strings) given in the
+            # inputs of the config, not the full DataRefs of the validated
+            # inputs.
+            if not (len(value) == 2 and "input" in value and "key" in value):
+                self.add_problem(
+                    "calibration_steps", step_id, "params", key,
+                    problem=f"To reference metadata in a param, the dict must"
+                            f"indicate an 'input' and a 'key' for the metadata"
+                            f"value."
+                )
+                return None
+            if value["input"] not in inputs:
+                self.add_problem(
+                    "calibration_steps", step_id, "params", key,
+                    problem=f"Input value for a param value in metadata must"
+                            f" be an input given for this step."
+                )
+                return None
+            return MetadataRef(value["input"], value["key"])
+        # check param with .check from Param class
+        value, problem = param.check(value)
+        if problem:
+            self.add_problem(
+                "calibration_steps", step_id, "params", key,
+                problem=problem
+            )
+            return None
+        return value
 
     def check_for_extension(self, input_file:str, step_id:str, key:str):
         """
@@ -488,13 +520,15 @@ class PipelineConfig:
             return input_file, None
         return parsed['file'], parsed['extension']
 
-    def find_ref(self, input_file, extension, data_model, step_id, input_name):
+    def find_ref(self, input_file, extension, data_model, step_id, input_name)\
+            -> DataRef | None:
         """
         Check if an input key ref exists in the manifest, which at this point
         consists of all inputs / outputs of previous steps. Or if the file
         already exists.
 
         Return DataRef object in self.manifest if it's a valid input or output.
+        Otherwis, returns None.
         """
         #TODO: add check on DataModel type (image or table) of file / extension
         # combo of inputs. that's why data_model and extension are inputs here.
@@ -606,6 +640,9 @@ class PipelineConfig:
             checked[key] = value
         return checked
 
+
+    def config_roadblock(self):
+        """ A ConfigError with all collected problems. """
 
     def add_problem(self, *keys, problem):
         """

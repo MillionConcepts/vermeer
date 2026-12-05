@@ -51,8 +51,8 @@ class Param:
             try:
                 valid = constraint(val)
             except Exception as e:
-                print(e)
-        return val, None
+                return val, e
+        return valid, None
 
 
 class Input:

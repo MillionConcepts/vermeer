@@ -30,10 +30,28 @@ class DataRef:
             self.path = Path(path)
             self.write = write
             self.retain = retain
-            self.used_by = []
+            self.used_by = used_by or []
             self.made_by = made_by
-            self.prev_steps = prev_steps
+            self.prev_steps = prev_steps or []
             self.data_model = data_model
+
+class MetadataRef:
+    """
+    Class for holding references to metadata from a step's inputs that
+    will be used as parameters and are read in at run time (all other step
+    params are evaluated ahead of time). The input must be a valid input for
+    the given step.
+
+    These are written in the input config file like:
+    {input: image.fits, key: EXPTIME} where EXPTIME is in the metadata.
+    While loading params from the config file, properly formatted metadata
+    dicts are kept in step's params as MetadataRefs.
+    """
+    def __init__(self, input_name: str, key: str):
+        self.input_name = input_name
+        self.key = key
+
+
 
 
 
