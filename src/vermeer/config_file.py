@@ -49,7 +49,11 @@ class PipelineConfig:
         # or reading it. nothing else matters if this doesn't work, so we
         # let the error happen for the user.
         self.config_file = Path(config_file).resolve()
-        config = read_yaml(self.config_file)
+        try:
+            config = read_yaml(self.config_file)
+        except ConfigError as e:
+            self.add_problem("config_file", problem=str(e))
+            raise self.config_roadblock()
 
         self.schema_version, self.schema = self.get_schema(
             str(config.get("yaml_schema_version")) or None
@@ -640,9 +644,11 @@ class PipelineConfig:
             checked[key] = value
         return checked
 
+    ### FUNCTIONS FOR REPORTING PROBLEMS ###
 
     def config_roadblock(self):
-        """ A ConfigError with all collected problems. """
+        """ A ConfigError with all collected config_problems. """
+        return ConfigError(self.make_config_problems_report())
 
     def add_problem(self, *keys, problem):
         """
@@ -658,23 +664,73 @@ class PipelineConfig:
             initial_dict = initial_dict.setdefault(key, {})
         initial_dict.setdefault(keys[-1], []).append(problem)
 
+    def make_config_problems_report(self, run_info=True):
+        """
+        Format problems from self.config_problems with basic run info for
+        writing to a YAML file.
 
-    def write_problems(self):
+        Parameters:
+            run_info: If False, don't include run metadata like
+                config_file name.
         """
-        Write self.config_problems to a YAML file, laid out like the config
-        file, with the config file it came from at the top + version info.
-        """
-        problem_report = {
-            "config_file": str(self.config_file),
-            "config_schema_version": str(self.schema_version),
-            "config_pipeline_version": str(self.pipeline_software_version),
-            "pipeline_version_used": str(__version__),
-            "problems": self.config_problems,
-        }
-        with open(self.problem_report_path, "w") as f:
-            yaml.safe_dump(
-                problem_report, f, sort_keys=False, default_flow_style=False
+        if run_info:
+            problem_report = {
+                "run_ID": self.run_ID,
+                "config_file": str(self.config_file),
+                "pipeline_version": str(__version__),
+                "problems": self.config_problems,
+            }
+        else:
+            problem_report = {"problems": self.config_problems}
+        return yaml.safe_dump(
+            problem_report, sort_keys=False, default_flow_style=False
             )
+
+    ### FUNCTIONS FOR WRITING THE CONFIG AS EVALUATED DURING PipelineConfig ###
+
+    def make_config_report(self):
+        """
+        Format the config, as evaluated in PipelineConfig, like the given
+        schema, and return so it can be written to YAML. Useful for viewing
+        full paths, default names of files, what default params have evaluated
+        to etc.
+        """
+        config_report = {}
+
+        for key in self.schema:
+            if key != "calibration_steps" and hasattr(self, key):
+                config_report[key] = str(getattr(self, key))
+
+        config_report["calibration_steps"] = []
+        for step in self.steps:
+            inputs = {}
+            for name, (ref, extension) in step.input_refs.items():
+                path = str(ref.path)
+                inputs[name] = path if extension is None else \
+                    f"{path}[{extension}]"
+            config_report["calibration_steps"].append(
+                {"id": step.step_id,
+                "step": step.step_name,
+                "params": {name: param_to_str(value)
+                           for name, value in step.param_values.items()},
+                "inputs": inputs,
+                "outputs": {name: str(ref.path)
+                            for name, ref in step.output_refs.items()},
+                "retain": {name: str(ref.retain)
+                           for name, ref in step.output_refs.items()},
+            })
+        return yaml.safe_dump(config_report, sort_keys=False)
+
+
+def param_to_str(value):
+    """
+    Param can be a value or a MetadataRef. Make either a string for YAML
+    outputs.
+    """
+    if value is MetadataRef:
+        return {"input": value.input_name, "key": value.key}
+    else:
+        return str(value)
 
 
 def read_yaml(yaml_path):
