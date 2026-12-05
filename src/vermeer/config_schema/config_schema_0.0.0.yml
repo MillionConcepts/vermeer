@@ -15,7 +15,7 @@ pipeline_software_version:
 # Defines the version of the YAML schema being used.
 # Referenced by the orchestrator so that it knows how to
 # parse the configuration.
-yaml_schema_version:
+schema_version:
   type: str
   required: True
 

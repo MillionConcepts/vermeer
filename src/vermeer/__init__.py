@@ -1,6 +1,9 @@
 
 __version__ = "0.0.0"
-SCHEMA_DIR = "config_schema" # this may move
-HARDWARE_DIR = "hardware"
+
+from pathlib import Path
+SCHEMA_DIR = Path(__file__).parent / "config_schema"
+#TODO: possibly the hardware folder should move outside the package
+HARDWARE_DIR = Path(__file__).parent / "hardware"
 
 from .step import Step, Param

@@ -22,6 +22,16 @@ class PipelineConfig:
     defaults in hardware config file or step defaults.
 
     Many attributes depend on the given config schema file and config file.
+
+    Attributes:
+        config_problems: Dict of problems found in the input config during
+            validation, keys match the config structure.
+        manifest: Holds DataRef objects for all unique input / outputs defined
+            in the steps. We add these objects to the 'manifest' while loading
+            the steps.
+        hardware: Dict of info in a hardware file corresponding to the
+            hardware_id in the config file. Empty {} if none / invalid
+             hardware_id given.
     """
     def __init__(self, config_file):
 
@@ -29,18 +39,20 @@ class PipelineConfig:
         # CLI option.
         self.run_ID = datetime.now().strftime("%Y%m%dT%H%M%SZ")
 
-        # problems found in the config curing verification.
+        # problems found in the input config during verification get saved with
+        # keys matching the config structure.
         self.config_problems = {}
 
-        # read given config file
         self.config_file = Path(config_file).resolve()
         config = read_yaml(self.config_file)
 
-        # check schema version and load schema YML
-        self.schema = self.get_schema(config)
+        self.schema_version, self.schema = self.get_schema(
+            str(config.get("yaml_schema_version")) or None
+        )
 
-        # check software version
-        self.software_version = self.check_software_version(config)
+        self.software_version = self.check_software_version(
+            str(config.get("pipeline_software_version")) or None
+        )
 
         # check for keys in the config that are not in the schema (these
         # are top level keys, not steps). we do not add attributes to
@@ -62,19 +74,9 @@ class PipelineConfig:
             if key != 'calibration_steps':
                 self.set_config_value(key, schema_rule, config)
 
-        # load hardware if a hardware ID is given, otherwise hardware will be
-        # an empty dict
-        self.hardware = self.load_hardware(getattr(self, "hardware_id", None))
+        # load hardware if a hardware ID is given, otherwise hardware = {}
+        self.hardware = self.get_hardware(getattr(self, "hardware_id", None))
 
-        for key, value in config.items():
-            # this will overwrite anything previously set (e.g. schema_version)
-            setattr(self, key, value)
-
-        # make empty manifest dict, which will hold DataRef objects for all
-        # unique input / outputs defined in the steps. we add these objects to
-        # the 'manifest' while loading the steps below. the keys of manifest
-        # will correspond to the keys of the dict during a real pipeline run
-        # that holds DataModel objects (the data itself).
         self.manifest = {}
 
         # check config steps against step subclasses, set default
@@ -93,20 +95,68 @@ class PipelineConfig:
         if self.config_problems:
             raise ConfigError(self.format_problems())
 
-    def load_hardware(self, hardware_id: str) -> dict:
+    def check_software_version(self, software_version: str | None):
+        """
+        Check input config software version against current software version.
+        """
+        if software_version is None:
+            self.add_problem("pipeline_software_version",
+                             problem=f"Software version required to proceed."
+                             )
+        if software_version != __version__:
+            self.add_problem("pipeline_software_version",
+                             problem=f"Config is for v. {software_version}, "
+                                     f"but this is v. {__version__}."
+                             )
+        return software_version
+
+    def get_schema(self, schema_version: str | None):
+        """
+        Load schema for a config file from the schema ID'd by the config file.
+        If there is no given schema, we can't check the rest of the config
+        file.
+        """
+        if schema_version is None:
+            self.add_problem("schema_version",
+                             problem=f"No YAML schema version given. To "
+                                     f"further check the given config, please "
+                                     f"add a valid schema_version."
+                             )
+            return schema_version, {}
+        # perhaps this path standard should be defined somewhere more obvious
+        schema_path = SCHEMA_DIR / f"config_schema_{schema_version}.yml"
+        if not schema_path.is_file():
+            self.add_problem("schema_version",
+                             problem=f"No schema found at {schema_path}. To "
+                                     f"further check the given config, please "
+                                     f"add a valid schema_version."
+            )
+            return schema_version, {}
+        try:
+            return read_yaml(schema_path)
+        except ConfigError as e:
+            self.add_problem(
+                "schema_version",
+                problem=f"Schema file can't be read correctly: {e}."
+            )
+            return schema_version, {}
+
+    def get_hardware(self, hardware_id: str | None) -> dict:
         """
         Load hardware info as dict from YAML. If no hardware file, return
         empty dict.
         """
         if hardware_id is None:
+            # we don't treat this as an error at the moment. you can run a
+            # pipeline without a hardware file.
             return {}
         # perhaps this path standard should be defined somewhere more obvious
-        hardware_path = HARDWARE_DIR / f"{self.hardware_id}.yml"
+        hardware_path = HARDWARE_DIR / f"{hardware_id}.yml"
         if not hardware_path.is_file():
             self.add_problem(
                 "hardware_id",
-                problem=f"Hardware code {self.hardware_id} is not a valid"
-                        f"hardware file ({self.hardware_path}) in"
+                problem=f"Hardware code {hardware_id} is not a valid"
+                        f"hardware file ({hardware_path}) in"
                         f" {HARDWARE_DIR}."
             )
             return {}
@@ -440,7 +490,7 @@ class PipelineConfig:
                 # required (ex: output_prefix)
                 continue
             # check that the keys in the config have the right type
-            value, error = self.check_config_type(value, rule["type"], key)
+            value, error = self.check_config_type(value, rule["type"])
             if error:
                 self.add_problem(
                     *keys,
