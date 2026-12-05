@@ -6,6 +6,7 @@ from . import __version__, SCHEMA_DIR, HARDWARE_DIR
 from .errors import ConfigError
 from datetime import datetime
 from .data_ref import DataRef
+from data_model import ImageModel, TableModel
 
 SCHEMA_TYPE_OPTIONS = {
     "str": str,
@@ -324,6 +325,8 @@ class PipelineConfig:
             dataref = self.find_ref(
                 input_file, extension, step_input.model_type, step_id, key
             )
+            if dataref is None:
+                continue
             dataref.used_by.append(step_id)
             cleaned_inputs[key] = (dataref, extension)
         return cleaned_inputs
@@ -345,20 +348,21 @@ class PipelineConfig:
         for key in config_outputs:
             if key not in step_class.outputs:
                 self.add_problem(
-                    step_id, "outputs", key,
-                    problem=f"Not a valid output of {step_class.step_name}."
+                    "calibration_steps", step_id, "outputs", key,
+                    problem=f"{key} is not a valid output key of "
+                            f"{step_class.step_name}."
                 )
         # check keys in retain are valid and true or false
         for key in config_retain:
             if key not in step_class.outputs:
                 self.add_problem(
-                    step_id, "retain", key,
+                    "calibration_steps", step_id, "retain", key,
                     problem=f"Not a valid output of {step_class.step_name}, "
                             f"can't retain."
                 )
             if not isinstance(config_retain.get(key), bool):
                 self.add_problem(
-                    step_id, "retain", key,
+                    "calibration_steps", step_id, "retain", key,
                     problem="Retain policy must be 'true' or 'false'."
                 )
         # load configured or raise problem if outputs aren't present
@@ -367,34 +371,40 @@ class PipelineConfig:
             if key in config_outputs:
                 # if the config gives an output path to use
                 path = (self.default_output_directory / config_outputs[key]).resolve()
+                #TODO: add a check on the output file type suffix used by the
+                # given output name
             else:
                 # if the config doesn't give an output path to use, make unique
                 # one for step & output & with a prefix
-                path = self.get_output_path(step_id, key)
+                path = self.get_output_path(
+                    step_id, key, step_class.outputs[key]
+                )
             if path in self.manifest:
-                preexisting = self.manifest[path]
-                if preexisting.made_by:
+                prev_dataref = self.manifest[path]
+                if prev_dataref.made_by:
                     # case in which an output path is already the output path
                     # for another step
                     self.add_problem(
-                        step_id, "outputs", key,
+                        "calibration_steps", step_id, "outputs", key,
                         problem=f"This output path would overwrite "
-                                f"{preexisting.made_by}'s output {path}."
+                                f"{prev_dataref.made_by}'s output {path}."
                     )
                 else:
                     # case in which an output path is already the input path
                     # for a previous step
                     self.add_problem(
-                        step_id, "outputs", key,
+                        "calibration_steps", step_id, "outputs", key,
                         problem=f"{path} is already read in as input by "
-                                f"{preexisting.used_by}."
+                                f"{prev_dataref.used_by}."
                     )
                 # don't make a new data ref for a preexisting one
                 continue
-            ref = DataRef(path, made_by=step_id, retain=config_retain.get(key))
-            # add to the manifest, manifest used for checking between steps
+            ref = DataRef(path,
+                          made_by=step_id,
+                          retain=config_retain.get(key, False),
+                          data_model=step_class.outputs[key]
+                          )
             self.manifest[path] = ref
-            # also keep it in the outputs of the step for the PipelineConfig
             cleaned_outputs[key] = ref
         return cleaned_outputs
 
@@ -416,37 +426,46 @@ class PipelineConfig:
             # default is being set instead
             if key not in step_class.params:
                 self.add_problem(
-                    step_id, "params", key,
+                    "calibration_steps", step_id, "params", key,
                     problem=f"Not a valid param of {step_class.step_name}."
                 )
 
         for key, param in step_class.params.items():
+            # config param value -> if required -> check hardware default ->
+            # check for param default
             if key in config_params:
                 value = config_params[key]
-            elif param.required:
-                if param.default is not None:
-                    # if required, use an existing default
-                    # may want to add hardware config check here?
-                    value = param.default
-                else:
-                    # no default for required param that wasn't set
-                    self.add_problem(
-                        step_id, "params", key,
+            elif not param.required:
+                continue
+            elif (param.hardware_default and
+                  self.hardware[param.hardware_default]):
+                value = self.hardware[param.hardware_default]
+            elif param.param_default is not None:
+                    value = param.param_default
+            else:
+                # no fallbacks found for required param that wasn't set
+                self.add_problem(
+                        "calibration_steps", step_id, "params", key,
                         problem="Required param, and there's no default to "
                                 "use."
                     )
-                    continue
-            else:
-                # if it's not required & not set, we don't care about it
                 continue
-            value, problem = param.check(value)
-            if problem:
-                self.add_problem(
-                    step_id, "params", key,
-                    problem=problem
-                )
+            value = self.check_param(
+                step_class, param, value, inputs, step_id, key
+            )
+            if value is None:
+                continue
             cleaned_params[key] = value
         return cleaned_params
+
+    def check_param(self, step_class, param, value, inputs, step_id, key):
+        """
+        Compare a param's given value against what we expect. Some input
+        params will be references to metadata from input files. We do not
+        evaluate params that are metadata references while constructing
+        PipelineConfig, because it may or may not exist yet.
+        """
+        #TODO: fill this in, wrap .check function of Param class
 
     def check_for_extension(self, input_file:str, step_id:str, key:str):
         """
@@ -469,7 +488,7 @@ class PipelineConfig:
             return input_file, None
         return parsed['file'], parsed['extension']
 
-    def find_ref(self, input_file, extension, model_type, step_id, input_name):
+    def find_ref(self, input_file, extension, data_model, step_id, input_name):
         """
         Check if an input key ref exists in the manifest, which at this point
         consists of all inputs / outputs of previous steps. Or if the file
@@ -478,18 +497,23 @@ class PipelineConfig:
         Return DataRef object in self.manifest if it's a valid input or output.
         """
         #TODO: add check on DataModel type (image or table) of file / extension
-        # combo of inputs. that's why model_type and extension are inputs here.
+        # combo of inputs. that's why data_model and extension are inputs here.
         # or do it in get_inputs.
 
         # check manifest for case in which the input is the output of a
         # previous step
-        is_output = (self.default_output_directory / input_file).resolve()
-        prev_dataref = self.manifest.get(is_output)
+        output_path = (self.default_output_directory / input_file).resolve()
+        prev_dataref = self.manifest.get(output_path)
         if prev_dataref is not None:
             return prev_dataref
 
         # check for input file in given inputs folder + cal folder
-        input_path = self.find_ref_file(input_file)
+        input_path = Path(input_file)
+        for folder in (self.default_input_directory,
+                       self.calibration_directory
+                       ):
+            if (folder / input_path).is_file():
+                input_path = (folder / input_path).resolve()
 
         # if an input file has already been used by a previous step, it will
         # be in the manifest
@@ -502,26 +526,22 @@ class PipelineConfig:
                 problem=f"File {input_path} doesn't exist. Check spelling, "
                         f"directories, or previous step output paths."
             )
+            return None
         return self.manifest[input_path]
 
-    def find_ref_file(self, input_key):
-        """ Check input dir and calibration dir for the input file."""
-        path = Path(input_key)
-        for folder in (self.default_input_directory, self.calibration_directory):
-            if (folder / path).is_file():
-                return (folder / path).resolve()
-        return path
-
-    def get_output_path(self, step_id, key):
+    def get_output_path(self, step_id, key, model_type):
         """
         Default output paths are a combo of the step and output key defined
-        by step class.
-
-        Use output prefix at beginning if defined in config file.
+        by step class. Use output prefix at beginning if defined in config
+        file. Suffix determined by output model_type for the step.
         """
-        prefix = getattr(self, "output_prefix", "")
-        filename = f"{prefix}_{step_id}_{key}.fits" if prefix else \
-            f"{step_id}_{key}.fits"
+        prefix = getattr(self, "output_prefix", None)
+        if model_type is TableModel:
+            filename = f"{prefix}_{step_id}_{key}.parquet" if prefix else \
+                f"{step_id}_{key}.parquet"
+        else:
+            filename = f"{prefix}_{step_id}_{key}.fits" if prefix else \
+                f"{step_id}_{key}.fits"
         return (self.default_output_directory / filename).resolve()
 
     def check_config_type(self, config_value, config_type):
@@ -543,7 +563,6 @@ class PipelineConfig:
                 f"Expected {config_type}, got {type(config_value).__name__}."
             )
         return config_value, None
-
 
     def check_config_schema(self, config, schema, *keys):
         """

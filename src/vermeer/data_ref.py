@@ -15,7 +15,7 @@ class DataRef:
         prev_steps: steps applied previously to the input that this output
             directly inherits from. Most useful for tracking the main image
             data & making sure steps had been applied previously.
-        datamodel: If we expect an ImageModel or TableModel from the file.
+        data_model: If we expect an ImageModel or TableModel from the file.
     """
     def __init__(
             self,
@@ -25,7 +25,7 @@ class DataRef:
             used_by=None,
             made_by=None,
             prev_steps=None,
-            datamodel=None,
+            data_model=None,
     ):
             self.path = Path(path)
             self.write = write
@@ -33,7 +33,7 @@ class DataRef:
             self.used_by = []
             self.made_by = made_by
             self.prev_steps = prev_steps
-            self.datamodel = datamodel
+            self.data_model = data_model
 
 
 

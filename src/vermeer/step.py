@@ -52,7 +52,6 @@ class Param:
                 valid = constraint(val)
             except Exception as e:
                 print(e)
-                # logging / error handling here
         return val, None
 
 
