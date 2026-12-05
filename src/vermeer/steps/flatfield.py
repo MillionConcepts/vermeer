@@ -1,5 +1,5 @@
 
-from ..step import Step, Param
+from ..step import Step, Param, Input
 from ..data_model import ImageModel
 
 class FlatField(Step):

@@ -1,5 +1,5 @@
 
-from ..step import Step, Param
+from ..step import Step, Param, Input
 from ..data_model import ImageModel
 
 class ExposureTime(Step):
@@ -37,7 +37,7 @@ class ExposureTime(Step):
 
     def process(self, image, exptime):
         data = image.data / exptime
-    return {'image': ImageModel(data, image.metadata)}
+        return {'image': ImageModel(data, image.metadata)}
 
 
 

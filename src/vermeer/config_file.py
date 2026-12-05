@@ -1,5 +1,6 @@
 from pathlib import Path
 import yaml
+import re
 from .step import Step
 from . import __version__, SCHEMA_DIR, HARDWARE_DIR
 from .errors import ConfigError
@@ -43,6 +44,9 @@ class PipelineConfig:
         # keys matching the config structure.
         self.config_problems = {}
 
+        # this will raise errors if there's problems finding the config file
+        # or reading it. nothing else matters if this doesn't work, so we
+        # let the error happen for the user.
         self.config_file = Path(config_file).resolve()
         config = read_yaml(self.config_file)
 
@@ -54,9 +58,8 @@ class PipelineConfig:
             str(config.get("pipeline_software_version")) or None
         )
 
-        # check for keys in the config that are not in the schema (these
-        # are top level keys, not steps). we do not add attributes to
-        # the PipelineConfig object that are not defined in the given schema.
+        # we do not add attributes to the PipelineConfig object that are not
+        # defined in the given config schema.
         for key in config:
             if key not in self.schema:
                 self.add_problem(key,
@@ -65,50 +68,40 @@ class PipelineConfig:
                                          f"{self.schema_version}."
                                  )
 
-        # for keys that ARE defined in the config schema, check their values
-        # match the schema and set it as attribute if the checks pass.
+        # for keys in the config schema, check their values match the schema
+        # rules and set it as attribute if the checks pass.
         for key, schema_rule in self.schema.items():
-            # we don't want to set / check calibration steps here.
-            # the Step definitions we check against are not in the
-            # config schema file.
-            if key != 'calibration_steps':
-                self.set_config_value(key, schema_rule, config)
+                if key == "calibration_steps":
+                # we don't want to set / check calibration steps here.
+                # the Step definitions we check against are not in the
+                # config schema file.
+                    continue
+                value = self.check_config_value(key, schema_rule, config)
+                setattr(self, key, value) # allows None rn as values
 
         # load hardware if a hardware ID is given, otherwise hardware = {}
         self.hardware = self.get_hardware(getattr(self, "hardware_id", None))
 
+        # load steps, add each unique input and output file to the manifest
         self.manifest = {}
-
-        # check config steps against step subclasses, set default
-        step_list = config.get("calibration_steps") or []
-        if not step_list:
-            self.add_problem(
-                "calibration_steps",
-                problem="There are no processing steps to run."
-            )
-        # build list of steps to run from calibration_steps
         self.steps = []
-        for position, step in enumerate(step_list, start=1):
-            self.add_step(step)
+        # get list of calibration_steps from config
+        step_list = self.get_cal_steps_from_config(
+            config.get("calibration_steps") or None
+        )
+        # check each step against its Step subclass expectations
+        for step_num, step in enumerate(step_list):
+            self.add_step(step, step_num)
 
-        # raise error if problems exist
-        if self.config_problems:
-            raise ConfigError(self.format_problems())
+        # optimize_memory = True is a pipeline setting from the config file
+        # that overrides a False write designation for outputs used later in
+        # the pipeline to conserve memory (i.e., don't hold in memory between
+        # steps)
+        if getattr(self, "optimize_memory", False):
+            for dataref in self.manifest.values():
+                if dataref.made_by and dataref.used_by:
+                    dataref.write = True
 
-    def check_software_version(self, software_version: str | None):
-        """
-        Check input config software version against current software version.
-        """
-        if software_version is None:
-            self.add_problem("pipeline_software_version",
-                             problem=f"Software version required to proceed."
-                             )
-        if software_version != __version__:
-            self.add_problem("pipeline_software_version",
-                             problem=f"Config is for v. {software_version}, "
-                                     f"but this is v. {__version__}."
-                             )
-        return software_version
 
     def get_schema(self, schema_version: str | None):
         """
@@ -141,6 +134,21 @@ class PipelineConfig:
             )
             return schema_version, {}
 
+    def check_software_version(self, software_version: str | None):
+        """
+        Check input config software version against current software version.
+        """
+        if software_version is None:
+            self.add_problem("pipeline_software_version",
+                             problem=f"Software version required to proceed."
+                             )
+        if software_version != __version__:
+            self.add_problem("pipeline_software_version",
+                             problem=f"Config is for v. {software_version}, "
+                                     f"but this is v. {__version__}."
+                             )
+        return software_version
+
     def get_hardware(self, hardware_id: str | None) -> dict:
         """
         Load hardware info as dict from YAML. If no hardware file, return
@@ -169,153 +177,169 @@ class PipelineConfig:
             )
             return {}
 
+    def get_cal_steps_from_config(self, cal_steps: list | str | None):
+        """ Get list of calibration steps from the config file, if given. """
+        if cal_steps is None:
+            self.add_problem("calibration_steps",
+                             problem="No calibration step list is given, we"
+                                     "can't run a pipeline with no steps."
+                             )
+            return []
+        if type(cal_steps) != list:
+            self.add_problem("calibration_steps",
+                             problem=f"Calibration steps are not written as a "
+                                     f"list. See {self.schema_version} schema "
+                                     f"file in {SCHEMA_DIR} "
+                             )
+            return []
+        if len(cal_steps) == 0:
+            self.add_problem("calibration_steps",
+                             problem="You can't run a pipeline with no steps."
+                             )
+            return []
+        return cal_steps
+
     def add_step(self, step, step_num):
+        """
+        For a given step in the list of calibration steps, evaluate it and add
+        it to the list of steps.
 
-        # check each step in the config has the required components. this is
-        # a check against the config YAML schema, not each step subclass.
-        # the id isn't checked yet, so fall back to the step name for problems
-        where = step.get("id") or step.get("step") or "unnamed step"
-        step = self.check_config_schema(
-            step,
-            self.schema["calibration_steps"]["step_requirements"],
-            where
-        )
-
-        # step ID must be unique for each step in calibration pipeline
-        if 'id' not in step.keys():
-            step_id = step.get("step")
+        We check that each step:
+            - points to a valid step subclass
+            - should have a unique step_id
+            - check params, inputs, and outputs defined in the config file
+              against those in the Step subclass and fill in defaults where
+              applicable
+                - unique inputs and outputs are added to self.manifest as
+                  DataRef objects
+                - check that expected inputs exist or will exist by the time
+                  this step runs
+        """
+        # evaluate step_id, or set one if not given
+        if "step_id" not in step:
+            step_id = "step_"+str(step_num)
         else:
-            step_id = "s"+str(step_num)
-        if step.get("id") in [s.id for s in self.steps]:
-            self.add_problem(
-                step_id, "id",
-                problem=f"'{step_id}' is used by more than one step, which is "
-                        f"not allowed."
-            )
+            step_id = step["step_id"]
+            if step_id in [s.id for s in self.steps]:
+                step_id = "step_"+str(step_num)+"_"+step["step_id"]
+                self.add_problem("calibration_steps", step_id,
+                                 problem=f"Duplicate step_id assigned for "
+                                         f"this step, a previous step also"
+                                         f"used {step['step_id']}."
+                                 )
 
-        # check the steps listed are steps that exist, get Step subclass of
-        # the specified step
-        step_class = Step.all_steps.get(step.get("step"))
-        if step_class is None:
-            self.add_problem(
-                step_id, "step",
-                problem=f"'{step.get('step')}' is not a known step subclass."
-            )
+        for key in step.keys():
+            if key not in self.schema['step_requirements']:
+                self.add_problem("calibration_steps", step_id, key,
+                                 problem=f"{key} is not a valid input for a "
+                                         f"calibration step."
+                                 )
+
+        # use "step" key to point to a Step subclass, if there isn't a valid
+        # one, don't proceed with add_step to the step list
+        step_name = step.get("step") or None
+        if step_name is None:
+            self.add_problem("calibration_steps", step_id, "step",
+                             problem="No 'step' key listed for this step. We "
+                                     "don't know what Step subclass to use. "
+                                     "This step will not be further evaluated."
+                             )
             return
-
-        # load all step parameters, using defaults where required
-        params = self.get_params(
-                step_class,
-                step.get("params") or {},
-                step_id
-            )
-        # make DataRef object for all inputs or check for pre-existing
+        step_class = Step.all_steps.get(step_name)
+        if step_class is None:
+            self.add_problem("calibration_steps", step_id, "step",
+                             problem=f"'{step_class}' is not a known step "
+                                     f"subclass. This step will not be further"
+                                     f" evaluated."
+                             )
+            return
+        # Get params, inputs, and outputs from the step desc in the config file
+        # and compare against its step class. Fill defaults where applicable.
         inputs = self.get_inputs(
             step_class,
             step.get("inputs") or {},
             step_id
         )
-        # make DataRef object for all outputs, check for errors
         outputs = self.get_outputs(
             step_class,
             step.get("outputs") or {},
             step.get("retain") or {},
             step_id,
         )
-        self.steps.append(step_class(
+        params = self.get_params(
+            step_class,
+            step.get("params") or {},
+            inputs,
+            step_id
+        )
+        # append an instance of the step class to the steps list
+        self.steps.append(
+            step_class(
             step_id,
             params,
             inputs,
             outputs,
         ))
 
-
     def get_inputs(
             self,
-            step_class,
-            config_inputs,
-            step_id
+            step_class: Step,
+            config_inputs: dict,
+            step_id: str,
     ):
         """
         Check inputs in config against step class definitions, use defaults
-        if required parameters are not filled in. I think most input files
-        would be required.
+        if required parameters are not filled in. Inputs must already exist,
+        or **will** exist by the time the step runs.
         """
         # check config keys are in step class definition of inputs
         for key in config_inputs:
             if key not in step_class.inputs:
                 self.add_problem(
-                    step_id, "inputs", key,
-                    problem=f"Not a valid input of {step_class.step_name}."
+                    "calibration_steps", step_id, "inputs", key,
+                    problem=f"{key} is not a valid input key for "
+                            f"{step_class.step_name}."
                 )
-        # load configured or raise problem if inputs aren't present
         cleaned_inputs = {}
-        for key in step_class.inputs:
+        for key, step_input in step_class.inputs.items():
             if key in config_inputs:
-                ref = self.find_ref(config_inputs[key], step_id, key)
-                ref.used_by.append(step_id)  # track which steps use the input
-                cleaned_inputs[key] = ref
+                input_file = config_inputs[key]
+            elif not step_input.required:
+                # if it's not required, and they don't indicate a file or to
+                # use a hardware default, don't fill it
+                continue
+            elif step_input.hardware_key in self.hardware:
+                # use a hardware default if required and there is one
+                input_file = self.hardware[step_input.hardware_key]
             else:
                 self.add_problem(
-                    step_id, "inputs", key,
-                    problem="Required input, but was not given."
-                )
+                    "calibration_steps", step_id, "inputs", key,
+                    problem=f"{key} is required input, but was not given, nor"
+                            f"is there a hardware default."
+                    )
                 continue
-        return cleaned_inputs
-
-
-    def find_ref(self, input_key, step_id, input_name):
-        """
-        Check if an input key ref exists in the manifest, which at this point
-        consists of all inputs / outputs of previous steps.
-        """
-        # case in which the input is the output of a previous step
-        is_output = (self.default_output_directory / input_key).resolve()
-        if is_output in self.manifest:
-            return self.manifest[is_output]
-
-        # check if path is complete, then check for input file in given
-        # inputs folder + cal folder
-        path = self.find_ref_file(input_key)
-
-        # if an input file has already been used by a previous step, it will
-        # be in the manifest
-        if path not in self.manifest:
-            self.manifest[path] = DataRef(path, write=False)
-
-        if not path.is_file():
-        # input file cannot be found / doesn't exist from previous step
-            self.add_problem(
-                step_id, "inputs", input_name,
-                problem=f"File {path} doesn't exist. Check spelling, "
-                        f"directories, or previous step output paths."
+            input_file, extension = self.check_for_extension(
+                input_file, step_id, key,
             )
-
-        return self.manifest[path]
-
-
-    def find_ref_file(self, input_key):
-        path = Path(input_key)
-        for folder in (self.default_input_directory, self.calibration_directory):
-            if (folder / path).is_file():
-                return (folder / path).resolve()
-        return path
-
+            dataref = self.find_ref(
+                input_file, extension, step_input.model_type, step_id, key
+            )
+            dataref.used_by.append(step_id)
+            cleaned_inputs[key] = (dataref, extension)
+        return cleaned_inputs
 
     def get_outputs(
             self,
-            step_class,
-            config_outputs,
-            config_retain,
-            step_id
-            ,
+            step_class: Step,
+            config_outputs: dict,
+            config_retain: dict,
+            step_id: str,
     ):
         """
-        Check outputs in config against step class definitions, use defaults
-        if required parameters are not filled in.
-
-        Output files may or may not be written, they also may or may not be
-        kept in memory.
+        Check outputs in config against step class output definitions, use
+        default filepaths if required parameters are not filled in. Output
+        files may or may not be written, they also may or may not be kept in
+        memory.
         """
         # check config keys are in step class definition of outputs
         for key in config_outputs:
@@ -374,25 +398,12 @@ class PipelineConfig:
             cleaned_outputs[key] = ref
         return cleaned_outputs
 
-
-    def get_output_path(self, step_id, key):
-        """
-        Default output paths are a combo of the step and output key defined
-        by step class.
-
-        Use output prefix at beginning if defined in config file.
-        """
-        prefix = getattr(self, "output_prefix", "")
-        filename = f"{prefix}_{step_id}_{key}.fits" if prefix else \
-            f"{step_id}_{key}.fits"
-        return (self.default_output_directory / filename).resolve()
-
-
     def get_params(
             self,
-            step_class,
-            config_params,
-            step_id
+            step_class: Step,
+            config_params: dict,
+            inputs: dict,
+            step_id: str,
     ):
         """
         Check parameter against step class definitions, use defaults if
@@ -436,6 +447,82 @@ class PipelineConfig:
                 )
             cleaned_params[key] = value
         return cleaned_params
+
+    def check_for_extension(self, input_file:str, step_id:str, key:str):
+        """
+        If a pre-existing input file requires a key to point to the correct
+        data in a FITS file or the correct PDR object, etc., the user can
+        define that key in brackets: filename[KEY] in the filename passed as
+        input in the config file.
+        """
+        if "[" not in input_file and "]" not in input_file:
+            return input_file, None
+        parsed = re.fullmatch(
+            r"(?P<file>[^\[\]]+)\[(?P<extension>[^\[\]]+)\]", input_file
+        )
+        if parsed is None:
+            # input file name is bad and will probably pick up a problem later
+            self.add_problem("calibration_steps", step_id, "inputs", key,
+                             problem=f"Given filename for the input, {input_file} "
+                                     f"has brackets but no clear extension."
+                             )
+            return input_file, None
+        return parsed['file'], parsed['extension']
+
+    def find_ref(self, input_file, extension, model_type, step_id, input_name):
+        """
+        Check if an input key ref exists in the manifest, which at this point
+        consists of all inputs / outputs of previous steps. Or if the file
+        already exists.
+
+        Return DataRef object in self.manifest if it's a valid input or output.
+        """
+        #TODO: add check on DataModel type (image or table) of file / extension
+        # combo of inputs. that's why model_type and extension are inputs here.
+        # or do it in get_inputs.
+
+        # check manifest for case in which the input is the output of a
+        # previous step
+        is_output = (self.default_output_directory / input_file).resolve()
+        prev_dataref = self.manifest.get(is_output)
+        if prev_dataref is not None:
+            return prev_dataref
+
+        # check for input file in given inputs folder + cal folder
+        input_path = self.find_ref_file(input_file)
+
+        # if an input file has already been used by a previous step, it will
+        # be in the manifest
+        if input_path not in self.manifest:
+            self.manifest[input_path] = DataRef(input_path, write=False)
+        if not input_path.is_file():
+        # input file cannot be found / doesn't exist from previous step
+            self.add_problem(
+                "calibration_steps", step_id, "inputs", input_name,
+                problem=f"File {input_path} doesn't exist. Check spelling, "
+                        f"directories, or previous step output paths."
+            )
+        return self.manifest[input_path]
+
+    def find_ref_file(self, input_key):
+        """ Check input dir and calibration dir for the input file."""
+        path = Path(input_key)
+        for folder in (self.default_input_directory, self.calibration_directory):
+            if (folder / path).is_file():
+                return (folder / path).resolve()
+        return path
+
+    def get_output_path(self, step_id, key):
+        """
+        Default output paths are a combo of the step and output key defined
+        by step class.
+
+        Use output prefix at beginning if defined in config file.
+        """
+        prefix = getattr(self, "output_prefix", "")
+        filename = f"{prefix}_{step_id}_{key}.fits" if prefix else \
+            f"{step_id}_{key}.fits"
+        return (self.default_output_directory / filename).resolve()
 
     def check_config_type(self, config_value, config_type):
         """
