@@ -1,5 +1,5 @@
-
-from ..step import Step, Param, Input
+from ..step import Step
+from ..step_args import Param, Input
 from ..data_model import ImageModel
 
 class ExposureTime(Step):
@@ -21,21 +21,21 @@ class ExposureTime(Step):
         - id: convert_to_cps
           step: exposure_time
           params:
-            exptime: {input: data.fits, key: EXPTIME}
+            exptime: {input: image, key: EXPTIME}
           inputs:
             image: data.fits
     Here we are pointing to a keyword in the image, data.fits, metadata for
     the exposure time.
     """
     params = {
-        'exptime': Param(type=float,
+        'exptime': Param(dtype=float,
                          constraints=((lambda x: x > 0, "greater than zero"),)
                          ),
     }
     inputs = {'image': Input(ImageModel)}
     outputs = {'image': Input(ImageModel)}
 
-    def process(self, image, exptime):
+    def process(self, image: ImageModel, exptime: float):
         data = image.data / exptime
         return {'image': ImageModel(data, image.metadata)}
 

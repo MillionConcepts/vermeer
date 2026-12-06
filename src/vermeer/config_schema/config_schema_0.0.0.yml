@@ -61,7 +61,7 @@ optimize_memory:
 calibration_steps:
   type: list
   required: True
-  step_requirements:
+  step_requirements: # step requirements is not a meaningful keyword for a real config file
     id:
       type: str
       required: False

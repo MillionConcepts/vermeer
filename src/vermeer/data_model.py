@@ -1,9 +1,11 @@
+from pathlib import Path
 import numpy as np
 import pandas as pd
 import pdr
-import pyarrow.parquet as parquet
 from astropy.io import fits
-from errors import PipelineError
+
+from .errors import PipelineError
+
 
 class DataModel:
     """
@@ -35,11 +37,14 @@ class DataModel:
         """ Read in file & choose correct data model (table or image)."""
         #TODO: how to check if it's a csv or tab file with a PDS label, in
         # which case PDR can read it?
+        filepath = Path(filepath)
         if filepath.suffix in [".csv", ".parquet", ".tab"]:
             return TableModel.read_table(filepath)
         #TODO: this doesn't exist yet and the suffix is made up
-        if filepath.suffix == "nz9":
-            return ImageModel.read_nz9format(filepath)
+
+        # if filepath.suffix == ".nz9":
+        #     return ImageModel.read_nz9format(filepath)
+
         # if it's not nz9 format, and it's not parquet, assume we can read with
         # PDR until proven otherwise
         return cls.read_with_pdr(filepath, extension)
@@ -56,32 +61,37 @@ class DataModel:
         metadata = pdr_object.metadata
         # pdr returns ndarrays for images and pd DataFrames for tables
         if isinstance(data, np.ndarray):
-            return ImageModel(data, metadata, extension)
+            return ImageModel(data, metadata, chosen_extension)
         elif isinstance(data, pd.DataFrame):
-            return TableModel(data, metadata, extension)
+            return TableModel(data, metadata, chosen_extension)
         raise PipelineError(
-            f" {filepath.name}[{extension}] is a {type(data).__name__}, not"
-            f"an ndarray or a pandas DataFrame when loaded by PDR."
+            f" {filepath.name}[{chosen_extension}] is a {type(data).__name__}, "
+            f"not an ndarray or a pandas DataFrame when loaded by PDR."
         )
 
-    def get_value(self, key, default=None):
+    def get_value(self, key):
         """ Get value etc. from header or metadata."""
         #TODO: we can use metaget for metadata that is a PDR Metadata Object,
         # but not all metadata will be a Metadata Object bc not all data can
         # be opened via PDR. all in all, once I know more about how we want
         # to handle metadata, this can be done neater.
         if isinstance(self.metadata, pdr.Metadata):
-            try:
-                value = self.metadata.metaget(key)
-            except:
-                return None
-        if key in self.metadata:
-            return self.metadata[key]
-        if self.extension:
-            section = self.metadata.get(self.extension, {})
+            # self.extension can be None, not a valid key for MultiDict
+            section = self.metadata.get(self.extension, {}) \
+                if self.extension else {}
             if key in section:
-                return section[key]
-        return None
+                value = section[key]
+            else:
+                # if it's buried in multiple levels of the Metadata Obj,
+                # use PDR
+                value = self.metadata.metaget(key)
+        else:
+            # metadata stored in a plain dict
+            value = self.metadata.get(key)
+        if isinstance(value, dict) and "value" in value:
+            # if there's units (PDS3)
+            value = value["value"]
+        return value
 
 def find_extension(pdr_object, extension=None):
     """
@@ -108,10 +118,11 @@ def find_extension(pdr_object, extension=None):
                                                 "HDR"))
         ]
         if len(keys) == 1:
+            #TODO: give a warning if the only key being returned is a LABEL
             return keys[0] # only one possible value
-        for main_data_key in ["IMAGE", "PRIMARY", "DATA"]:
+        for main_data_key in ["IMAGE", "PRIMARY", "DATA", "SCI"]:
         # guess that we want one of these keys if there is more than
-        # one key
+        # one key. the order of guessing should maybe change?
             if main_data_key in keys:
                 return main_data_key
     # check if given extension is in PDR keys
@@ -121,7 +132,7 @@ def find_extension(pdr_object, extension=None):
     return None
 
 class ImageModel(DataModel):
-    """ For images/arraus -> FITs files."""
+    """ For images/arrays -> FITs files."""
 
     def write(self, filepath):
         """ Write images to FITs files."""
@@ -132,15 +143,15 @@ class ImageModel(DataModel):
         # (which, ideally, should never happen at this point)
         hdu.writeto(filepath)
 
-    @classmethod
-    def read_nz9format(cls, filepath):
-        """
-        Special function for reading in a Nikon Z9 data format not readable
-        by PDR.
-        """
-        data = np.ndarray()
-        metadata = {}
-        return cls(data, metadata=metadata)
+    # @classmethod
+    # def read_nz9format(cls, filepath):
+    #     """
+    #     Special function for reading in a Nikon Z9 data format not readable
+    #     by PDR.
+    #     """
+    #     data = np.ndarray
+    #     metadata = {}
+    #     return cls(data, metadata=metadata)
 
 class TableModel(DataModel):
     """
@@ -167,10 +178,14 @@ class TableModel(DataModel):
         # object. really IDK what metadata would be most important for tables.
         # or if we should combine all of those? obviously tables read in via
         # pdr will have their own metadata
-        if filepath.suffix == '.csv':
+        elif filepath.suffix == '.csv':
             data = pd.read_csv(filepath)
-        if filepath.suffix == '.tab':
+        elif filepath.suffix == '.tab':
             data = pd.read_fwf(filepath)
+        else:
+            #TODO: put an error here if we're supposed to be loading a real
+            # table, it probably shouldn't be empty
+            data = pd.DataFrame()
         # there is no metadata like in a FITS hdr for csv / tab / parquet,
         # so return empty dict rn
         metadata = {}

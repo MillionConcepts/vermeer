@@ -1,3 +1,7 @@
+from typing import Any
+
+from .step_args import MetadataRef
+from .errors import PipelineError
 
 class Step:
     """
@@ -44,4 +48,41 @@ class Step:
         Step.all_steps[cls.step_name] = cls
 
     def run(self, **inputs):
-        return
+        """
+        Take inputs, load metadata parameters when needed, and pass inputs
+        and parameters to the subclass to process.
+        """
+        #TODO: check input class DataModel types and other possible rules?
+        # could be a good place to implement mid-run checks in a config-type
+        # setting?
+
+        # collect params in a new dict before passing to process because
+        # we don't want to overwrite any MetadataRefs with just the value
+        params = {}
+        for name, value in self.param_vals.items():
+            if isinstance(value, MetadataRef):
+                metadata_ref = value
+                value, problem = metadata_ref.retrieve_metadata_val(
+                    input_data_model=inputs[metadata_ref.input_name],
+                    param=self.params[name],
+                )
+                if problem is not None:
+                    # going to assume if a param is being set to a specific
+                    # metadata value, then we don't want to use a default value
+                    # when there's an error
+                    raise PipelineError(f" Param {name} has a problem: "
+                                        f"{problem}.")
+            params[name] = value
+
+        #TODO: if we allow configuration of each step, this bit will be more
+        # complicated because we could be using different conda envs etc
+        results = self.process(**inputs, **params)
+
+        #TODO: check outputs. same method as the above TODO probably.
+
+        return results
+
+    def process(self,  *args: Any, **kwargs: Any):
+        """ Process methods are written in the step subclasses. """
+        raise NotImplementedError(f"{self.step_name} has no process method. "
+                                  f"This may not be a valid step. ")

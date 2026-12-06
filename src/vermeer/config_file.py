@@ -8,7 +8,7 @@ from .errors import ConfigError
 from .step import Step
 from .step_args import Param, MetadataRef, Input
 from .data_ref import DataRef
-from data_model import ImageModel, TableModel
+from .data_model import ImageModel, TableModel
 
 
 SCHEMA_TYPE_OPTIONS = {
@@ -58,12 +58,14 @@ class PipelineConfig:
             self.add_problem("config_file", problem=str(e))
             raise self.config_roadblock()
 
+        schema_version = config.get("yaml_schema_version")
         self.schema_version, self.schema = self.get_schema(
-            str(config.get("yaml_schema_version")) or None
+            None if schema_version is None else str(schema_version)
         )
 
+        software_version = config.get("pipeline_software_version")
         self.software_version = self.check_software_version(
-            str(config.get("pipeline_software_version")) or None
+            None if software_version is None else str(software_version)
         )
 
         # we do not add attributes to the PipelineConfig object that are not
@@ -79,13 +81,24 @@ class PipelineConfig:
         # for keys in the config schema, check their values match the schema
         # rules and set it as attribute if the checks pass.
         for key, schema_rule in self.schema.items():
-                if key == "calibration_steps":
+                if key in ("calibration_steps", "step_requirements"):
                 # we don't want to set / check calibration steps here.
                 # the Step definitions we check against are not in the
                 # config schema file.
                     continue
                 value = self.check_config_value(key, schema_rule, config)
                 setattr(self, key, value) # allows None rn as values
+
+        # this could be more elegant ...
+        if any(key in self.config_problems for key in (
+                "calibration_directory",
+                "default_input_directory",
+                "default_output_directory")):
+            raise self.config_roadblock()
+
+        # each run writes its outputs to its folder in the output dir
+        self.run_directory = (self.default_output_directory
+                              / f"run_{self.run_ID}")
 
         # load hardware if a hardware ID is given, otherwise hardware = {}
         self.hardware = self.get_hardware(getattr(self, "hardware_id", None))
@@ -109,6 +122,10 @@ class PipelineConfig:
             for dataref in self.manifest.values():
                 if dataref.made_by and dataref.used_by:
                     dataref.write = True
+
+        # if there are problems, let 'em know
+        if self.config_problems:
+            raise self.config_roadblock()
 
 
     def get_schema(self, schema_version: str | None):
@@ -229,12 +246,19 @@ class PipelineConfig:
                 - check that expected inputs exist or will exist by the time
                   this step runs
         """
+        # a step must be a dict of step keys
+        if not isinstance(step, dict):
+            self.add_problem("calibration_steps", "step_"+str(step_num),
+                             problem=f"Each step must be a mapping, got: "
+                                     f"{step!r}."
+                             )
+            return
         # evaluate step_id, or set one if not given
         if "step_id" not in step:
             step_id = "step_"+str(step_num)
         else:
             step_id = step["step_id"]
-            if step_id in [s.id for s in self.steps]:
+            if step_id in [s.step_id for s in self.steps]:
                 step_id = "step_"+str(step_num)+"_"+step["step_id"]
                 self.add_problem(
                     "calibration_steps", step_id, "step_id",
@@ -261,7 +285,7 @@ class PipelineConfig:
         step_class = Step.all_steps.get(step_name)
         if step_class is None:
             self.add_problem("calibration_steps", step_id, "step",
-                             problem=f"'{step_class}' is not a known step "
+                             problem=f"'{step_name}' is not a known step "
                                      f"subclass. This step will not be further"
                                      f" evaluated."
                              )
@@ -282,7 +306,7 @@ class PipelineConfig:
         params = self.get_params(
             step_class,
             step.get("params") or {},
-            step.get("inputs") or {},
+            inputs,
             step_id
         )
         # append an instance of the step class to the steps list
@@ -321,9 +345,9 @@ class PipelineConfig:
                 # if it's not required, and they don't indicate a file or to
                 # use a hardware default, don't fill it
                 continue
-            elif step_input.hardware_key in self.hardware:
+            elif step_input.hardware_default in self.hardware:
                 # use a hardware default if required and there is one
-                input_file = self.hardware[step_input.hardware_key]
+                input_file = self.hardware[step_input.hardware_default]
             else:
                 self.add_problem(
                     "calibration_steps", step_id, "inputs", key,
@@ -382,7 +406,7 @@ class PipelineConfig:
         for key in step_class.outputs:
             if key in config_outputs:
                 # if the config gives an output path to use
-                path = (self.default_output_directory / config_outputs[key]).resolve()
+                path = (self.run_directory / config_outputs[key]).resolve()
                 #TODO: add a check on the output file type suffix used by the
                 # given output name
             else:
@@ -450,7 +474,7 @@ class PipelineConfig:
             elif not param.required:
                 continue
             elif (param.hardware_default and
-                  self.hardware[param.hardware_default]):
+                  param.hardware_default in self.hardware):
                 value = self.hardware[param.hardware_default]
             elif param.param_default is not None:
                     value = param.param_default
@@ -543,7 +567,7 @@ class PipelineConfig:
 
         # check manifest for case in which the input is the output of a
         # previous step
-        output_path = (self.default_output_directory / input_file).resolve()
+        output_path = (self.run_directory / input_file).resolve()
         prev_dataref = self.manifest.get(output_path)
         if prev_dataref is not None:
             return prev_dataref
@@ -583,7 +607,29 @@ class PipelineConfig:
         else:
             filename = f"{prefix}_{step_id}_{key}.fits" if prefix else \
                 f"{step_id}_{key}.fits"
-        return (self.default_output_directory / filename).resolve()
+        return (self.run_directory / filename).resolve()
+
+    def check_config_value(self, key, schema_rule, config):
+        """
+        Check one top-level key against its schema rule. Returns its value,
+        or None if there's nothing to set: it has a problem (recorded at the
+        key), or it's optional with no default.
+        """
+        if key in config:
+            value = config[key]
+        elif schema_rule.get("required", False):
+            self.add_problem(key, problem="Required, but not given.")
+            return None
+        elif "default" in schema_rule:
+            value = schema_rule["default"]
+        else:
+            # optional and no default (ex: output_prefix)
+            return None
+        value, problem = self.check_config_type(value, schema_rule["type"])
+        if problem:
+            self.add_problem(key, problem=problem)
+            return None
+        return value
 
     def check_config_type(self, config_value, config_type):
         """
@@ -605,53 +651,19 @@ class PipelineConfig:
             )
         return config_value, None
 
-    def check_config_schema(self, config, schema, *keys):
-        """
-        Check all values expected by YML schema are in the config file, and
-        warn about unexpected values.
-        """
-        # check for keys that aren't supposed to be in the config
-        for key in config:
-            if key not in schema:
-                self.add_problem(
-                    *keys,
-                    key,
-                    problem="Not in the config schema."
-                )
-        checked = {}
-        # check for keys that should be in the config
-        for key, rule in schema.items():
-            if key in config:
-                value = config[key]
-            elif rule.get("required", False):
-                self.add_problem(
-                    *keys,
-                    key,
-                    problem="Required, but not given."
-                )
-                continue
-            elif "default" in rule:
-                value = rule.get("default")
-            else:
-                # do not set a default when there is no default, and it's not
-                # required (ex: output_prefix)
-                continue
-            # check that the keys in the config have the right type
-            value, error = self.check_config_type(value, rule["type"])
-            if error:
-                self.add_problem(
-                    *keys,
-                    key,
-                    problem=error
-                )
-            checked[key] = value
-        return checked
-
     ### FUNCTIONS FOR REPORTING PROBLEMS ###
 
     def config_roadblock(self):
-        """ A ConfigError with all collected config_problems. """
-        return ConfigError(self.make_config_problems_report())
+        """
+        A ConfigError with all collected config_problems as a problems report.
+        The problems report is most readable in YAML, but we could also
+        print to terminal.
+        """
+        return ConfigError(
+            self.make_config_problems_report(),
+            run_ID=self.run_ID,
+            problems=self.make_config_problems_report(run_info=True),
+        )
 
     def add_problem(self, *keys, problem):
         """
@@ -730,7 +742,7 @@ def param_to_str(value):
     Param can be a value or a MetadataRef. Make either a string for YAML
     outputs.
     """
-    if value is MetadataRef:
+    if isinstance(value, MetadataRef):
         if value.value is not None:
             # if the value has been evaluated during the run, use actual value
             return str(value.value)

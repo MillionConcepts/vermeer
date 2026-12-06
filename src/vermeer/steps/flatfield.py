@@ -1,5 +1,5 @@
-
-from ..step import Step, Param, Input
+from ..step import Step
+from ..step_args import Param, Input
 from ..data_model import ImageModel
 
 class FlatField(Step):
@@ -26,7 +26,7 @@ class FlatField(Step):
     hardware_default values.
     """
     params = {
-        'flat_op': Param(type= str,
+        'flat_op': Param(dtype= str,
                         options=('multiply', 'divide'),
                         hardware_default ='flat_op'
                          ),
@@ -40,9 +40,9 @@ class FlatField(Step):
     # for tracking metadata inheritance. below we are NOT using it to assign
     # metadata, so this methodology needs work.
 
-    def process(self, image, flat, flat_op):
+    def process(self, image: ImageModel, flat: ImageModel, flat_op: str):
         if flat_op == 'multiply':
             data = image.data * flat
-        elif flat_op == 'divide':
+        else:
             data = image.data / flat
-        return {'image': ImageModel(data, image.meta)}
+        return {'image': ImageModel(data, image.metadata)}

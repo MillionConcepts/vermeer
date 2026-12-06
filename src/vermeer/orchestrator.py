@@ -1,44 +1,83 @@
-
 from typing import Literal
-from config_file import PipelineConfig
+from pathlib import Path
+
+from .config_file import PipelineConfig
+from .errors import ConfigError
+from .data_model import DataModel
 
 def execute_pipeline(
     run_type: Literal["validate", "run"],
-    config_file: str,
-    verbose: bool = False,
+    config_file: Path,
+    verbose: bool = True,
 ):
+    """
+    Arguments:
+        run_type:
+            - Validate: Check the given config file.
+            - Run: Check the given config file (do Validate) and, if no
+              problems arise, run the pipeline.
+        config_file: Name or path of config file.
+        verbose: Default True, if pipeline should announce what it's doing.
 
-    # build PipelineConfig class from config file
-    pipeline_config = PipelineConfig(config_file)
+    Returns:
+        0 if pipeline was successful, 1 if not successful.
+    """
 
-    if pipeline_config.config_problems:
-        # write problems to an output file. if there are errors just reading
-        # the config file, those will have raised a ConfigError
+    # build PipelineConfig class from the given config file
+    try:
+        pipeline_config = PipelineConfig(config_file)
+    except ConfigError as config_error:
+        # problems that arise while configuring PipelineConfig are collected
+        # and formatted like the config file
+        problem_path = (config_file.parent /
+                    f"{config_error.config.run_ID}_problems.yml")
+        problem_path.write_text(str(config_error), encoding="utf-8",)
         if verbose:
-            print(f"Problems were identified while validating the config file."
-                  f" Writing pipeline problems to "
-                  f"{pipeline_config.problem_report_path}.")
-        pipeline_config.write_problems()
-
-    # write modified config / config to be used by pipeline out as well
-    if verbose:
-        print(f"Writing the modified config file to "
-              f"{pipeline_config.modified_config_path}.")
-    #TODO: make a writer to output the modified config / pipeline_config
-    # in YAML format that's 1:1 with input (ie we could read it back in).
-    # some attributes would have to be ignored? like run_id? not sure what to
-    # do about that.
-
-    if run_type == "validate":
-        # exit here, we don't want to actually run the pipeline
+            print(f"Problems were identified while evaluating the given config"
+                  f" file, {config_file.name}. Problem report written to "
+                  f"{problem_path}. "
+                  f""
+                  f"See the problem report below as well:")
+            print(config_error.problems)
         return 1
 
+    if run_type == "validate":
+        # Someone running validate will either receive a yml file of problems
+        # or a yml file of the config file as it would be run. Types won't be
+        # right, however, because it's all written from a string.
+        validated_config_path = (config_file.parent /
+                           f"{config_file.stem}_validated.yml")
+        validated_config_path.write_text(pipeline_config.make_config_report(),
+                                        encoding="utf-8",
+                                         )
+        if verbose:
+            print(f"The given {config_file} is valid, as far as we can tell "
+                  f"without running the pipeline. The evaluated config was"
+                  f" written out as it will run: {validated_config_path}.")
+        return 0
+
     if run_type == "run":
+        if verbose:
+            print(f"Making run dir: {pipeline_config.run_directory}.")
+        pipeline_config.run_directory.mkdir(parents=True)
+        ran_config_path = (pipeline_config.run_directory /
+                           f"{config_file.stem}_{pipeline_config.run_ID}.yml")
+        try:
+            run_pipeline(pipeline_config, verbose)
+        finally:
+            # write the config, as run by the pipeline, out in yml format
+            # in the run folder. this will include any metadata params that
+            # were previously only pointers in the validated config.
+            ran_config_path.write_text(pipeline_config.make_config_report(),
+                                       encoding="utf-8",
+                                       )
+
         return run_pipeline(pipeline_config)
 
+    return 0
 
 
-def run_pipeline(pipeline_config: PipelineConfig):
+def run_pipeline(pipeline_config: PipelineConfig, verbose: bool):
     """
     Run the pipeline, using the plan in a PipelineConfig instance informed
     by the given config file, hardware file, and step defaults.

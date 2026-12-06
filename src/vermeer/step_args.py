@@ -12,14 +12,16 @@ class Param:
     We check given config parameter values against the param class instance.
 
     Generally Params are single values (a string, an int, etc.). They are not
-    images or tables. Those should be labeled as Inputs for a Step.
+    images or tables. Those should be labeled as Inputs for a Step. A param
+    can also hold a pointer to metadata of an input file until evaluated when
+    the step runs.
 
     If a config file does not provide a required param value, we check for a
     hardware default in the given hardware file, then check for a default in
     the param instance for the specific step.
 
     Attributes:
-        type: Data type of the parameter (str etc.).
+        dtype: Data type of the parameter (str etc.).
         options: If only a limited number of inputs are acceptable, list all
             options.
         required: If the parameter is not required to be filled, set to False.
@@ -31,14 +33,14 @@ class Param:
     """
     def __init__(
             self,
-            type,
+            dtype,
             options=None,
             required=True,
             param_default=None,
             hardware_default=None,
             constraints=(),
     ):
-        self.type = type
+        self.dtype = dtype
         self.options = options
         self.required = required
         self.param_default = param_default
@@ -49,17 +51,19 @@ class Param:
         """
         Check a given param value is valid against its param description.
         """
-        if type(val) is not self.type:
-            return val, (f"expected {self.type.__name__}, "
+        if type(val) is not self.dtype:
+            return val, (f"expected {self.dtype.__name__}, "
                          f"got {type(val).__name__}.")
         if self.options and val not in self.options:
             return val, f"{val} not in list of options: {self.options}."
-        for constraint in self.constraints:
+        for constraint, constraint_desc in self.constraints:
             try:
-                valid = constraint(val)
-            except Exception as e:
-                return val, e
-        return valid, None
+                valid_val = constraint(val)
+            except Exception:
+                valid_val = False
+            if not valid_val:
+                return val, f"The param must be {constraint_desc}."
+        return val, None
 
 
 class MetadataRef:
@@ -70,7 +74,7 @@ class MetadataRef:
     the given step.
 
     These are written in the input config file like:
-    {input: image.fits, key: EXPTIME} where EXPTIME is in the metadata.
+    {input: image, key: EXPTIME} where EXPTIME is in the metadata.
     While loading params from the config file, properly formatted metadata
     dicts are kept in step's params as MetadataRefs.
 
@@ -87,14 +91,23 @@ class MetadataRef:
         self.value = None
 
     def retrieve_metadata_val(self, input_data_model: DataModel, param: Param):
-        """ Get the metadata value from the input model's metadata."""
+        """
+        Get the metadata value from the input DataModel's metadata and check
+        against the Param definition.
+        """
         value = input_data_model.get_value(self.key)
         if value is None:
             return None, (f"{self.key} is not in the metadata of "
                           f"{self.input_name} DataModel.")
+        # could be a string when it should be a float, etc.
+        try:
+            value = param.dtype(value)
+        except (TypeError, ValueError):
+            return None, (f"{self.key} = {value} can't be read as the expected"
+                          f" datatype: {param.dtype.__name__}.")
 
         # check value against param check because this wasn't done during the
-        # initial PipelingConfig
+        # initial PipelineConfig
         value, problem = param.check(value)
         if problem is None:
             self.value = value
@@ -115,7 +128,7 @@ class Input:
             in Param.
     """
     def __init__(self,
-                 model_type: DataModel,
+                 model_type: type[DataModel],
                  required=True,
                  hardware_default=None
         ):
