@@ -11,5 +11,5 @@ dependencies:
   - pdr  # for loading files
   - pip
   - pyarrow
-#  - pip:
-#      - -e .
+  - pip:
+      - -e .

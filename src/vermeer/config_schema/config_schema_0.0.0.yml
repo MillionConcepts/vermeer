@@ -1,10 +1,4 @@
 
-
-# Defines the version of the YAML schema being used.
-#Referenced by the orchestrator so that it knows how to
-#parse the configuration.
-schema_verison: "0.0.0"
-
 # Pins the version of the software to be run. If the
 # framework / pipeline software version does not match
 # value, the pipeline will not run.
@@ -47,14 +41,14 @@ default_output_directory:
 # If true, keep all intermediate products on disk
 retain_on_failure:
   type: bool
-  required: True
+  required: False
   default: False
 
 # If true, don't keep data that will be used later in memory
 # between steps.
 optimize_memory:
   type: bool
-  required: True
+  required: False
   default: False
 
 # An ordered list of calibration processing steps to run.
@@ -63,7 +57,7 @@ calibration_steps:
   type: list
   required: True
   step_requirements: # step requirements is not a meaningful keyword for a real config file
-    id:
+    step_id:
       type: str
       required: False
     step:

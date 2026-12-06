@@ -42,7 +42,7 @@ class FlatField(Step):
 
     def process(self, image: ImageModel, flat: ImageModel, flat_op: str):
         if flat_op == 'multiply':
-            data = image.data * flat
+            data = image.data * flat.data
         else:
-            data = image.data / flat
+            data = image.data / flat.data
         return {'image': ImageModel(data, image.metadata)}

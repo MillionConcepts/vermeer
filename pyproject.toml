@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "vermeer"
+dynamic = ["version"]
+requires-python = ">=3.14"
+license = "BSD-3-Clause"
+license-files = ["LICENSE"]
+
+# look at environment.yml.
+dependencies = []
+
+[project.scripts]
+vermeer = "vermeer.cli:main"
+
+[tool.setuptools.dynamic]
+version = {attr = "vermeer.__version__"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+# we have to say to keep the yml files. one argument for moving
+# hardware out of /src
+[tool.setuptools.package-data]
+vermeer = ["config_schema/*.yml", "hardware/*.yml"]

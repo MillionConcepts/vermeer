@@ -58,7 +58,7 @@ class PipelineConfig:
             self.add_problem("config_file", problem=str(e))
             raise self.config_roadblock()
 
-        schema_version = config.get("yaml_schema_version")
+        schema_version = config.get("schema_version")
         self.schema_version, self.schema = self.get_schema(
             None if schema_version is None else str(schema_version)
         )
@@ -267,7 +267,7 @@ class PipelineConfig:
                             f"was renamed to {step_id}."
                 )
         for key in step.keys():
-            if key not in self.schema['step_requirements']:
+            if key not in self.schema["calibration_steps"]["step_requirements"]:
                 self.add_problem("calibration_steps", step_id, key,
                                  problem=f"{key} is not a valid input for a "
                                          f"calibration step."
@@ -730,7 +730,7 @@ class PipelineConfig:
                 {"id": step.step_id,
                 "step": step.step_name,
                 "params": {name: param_to_str(value)
-                           for name, value in step.param_values.items()},
+                           for name, value in step.param_vals.items()},
                 "inputs": inputs,
                 "outputs": {name: str(ref.path)
                             for name, ref in step.output_refs.items()},
