@@ -48,6 +48,7 @@ default_output_directory:
 retain_on_failure:
   type: bool
   required: True
+  default: False
 
 # If true, don't keep data that will be used later in memory
 # between steps.

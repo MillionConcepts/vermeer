@@ -34,3 +34,9 @@ class DataRef:
             self.made_by = made_by
             self.prev_steps = prev_steps or []
             self.data_model = data_model
+
+    @property
+    def last_used_by(self):
+        """ Step that uses this DataRef last."""
+        return self.used_by[-1] if self.used_by else None
+

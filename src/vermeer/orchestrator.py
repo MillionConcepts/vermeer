@@ -3,6 +3,7 @@ from pathlib import Path
 
 from .config_file import PipelineConfig
 from .errors import ConfigError
+from .step import Step
 from .data_model import DataModel
 
 def execute_pipeline(
@@ -30,14 +31,14 @@ def execute_pipeline(
         # problems that arise while configuring PipelineConfig are collected
         # and formatted like the config file
         problem_path = (config_file.parent /
-                    f"{config_error.config.run_ID}_problems.yml")
+                    f"{config_error.run_ID}_problems.yml")
         problem_path.write_text(str(config_error), encoding="utf-8",)
         if verbose:
             print(f"Problems were identified while evaluating the given config"
                   f" file, {config_file.name}. Problem report written to "
                   f"{problem_path}. "
                   f""
-                  f"See the problem report below as well:")
+                  f"See the problem report below as well: ")
             print(config_error.problems)
         return 1
 
@@ -63,17 +64,19 @@ def execute_pipeline(
         ran_config_path = (pipeline_config.run_directory /
                            f"{config_file.stem}_{pipeline_config.run_ID}.yml")
         try:
-            run_pipeline(pipeline_config, verbose)
+            failed_steps = run_pipeline(pipeline_config, verbose)
+            if verbose:
+                if failed_steps:
+                    print(f"The following step IDs failed: {failed_steps}.")
         finally:
             # write the config, as run by the pipeline, out in yml format
             # in the run folder. this will include any metadata params that
             # were previously only pointers in the validated config.
+            if verbose:
+                print(f"Writing the config, as it ran, to {ran_config_path}.")
             ran_config_path.write_text(pipeline_config.make_config_report(),
                                        encoding="utf-8",
                                        )
-
-        return run_pipeline(pipeline_config)
-
     return 0
 
 
@@ -82,56 +85,87 @@ def run_pipeline(pipeline_config: PipelineConfig, verbose: bool):
     Run the pipeline, using the plan in a PipelineConfig instance informed
     by the given config file, hardware file, and step defaults.
 
-    During the run, data in use or future use is kept in a dict called data,
-    the keys of which are managed by the manifest attribute of PipelineConfig.
+    During the run, data in use or future use is kept in a dict called data.
+
+    A step that fails won't stop the run, but there may be a cascading failure
+    of steps if step inputs that follow are output from the failed step.
     """
-    from .data_model import DataModel
 
     data = {}
+    # track all step_ids that fail, to avoid running other steps that use
+    # outputs from a failed step
+    failed_steps = set()
 
     for step in pipeline_config.steps:
-        # log start of step with step id and step name
+        if verbose:
+            print(f"Running {step.step_id}, {step.step_name}.")
 
-        # load inputs by looking at each DataRef associated with the given step
-        step_inputs = {}
-        for input_name, input_ref in step.input_refs.items():
-            if input_ref not in data:
-                # if needed data isn't in data dict, load it
-                #TODO: log here
-                data[input_ref] = DataModel.read(input_ref.path)
-            step_inputs[input_name] = data[input_ref]
+        # don't bother going further if we know an input won't exist
+        missing = [name for name, (data_ref, ext) in step.input_refs.items()
+                   if data_ref.made_by in failed_steps]
+        if missing:
+            failed_steps.add(step.step_id)
+            continue
 
-        # run the step
-        step_outputs = step.process(**step_inputs)
-        # deal with errors here / log them
+        try:
+            run_step(step, data)
+        # this kind of stuff will go in logging
+        except Exception as error:
+            if verbose:
+                print(f"{step.step_id} had a problem: {error}.")
+            failed_steps.add(step.step_id)
 
-        # clean up inputs if required
+        # optimize_memory means minimal data in memory between steps
         if pipeline_config.optimize_memory:
             data.clear()
+        else:
+            # remove data we're not using again
+            for data_ref, ext in list(data):
+                if data_ref.last_used_by in (None, step.step_id):
+                    del data[(data_ref, ext)]
 
-        # deal with outputs
-        for output_name, output_data in step_outputs.items():
-            # check output against output DataRef
-            output_ref = step.output_refs[output_name]
-            # keep the data in memory only if we need it later
-            # write it if need be
-            if output_ref.write:
-                # keep output path in output_data DataModel too? idk
-                output_data.write(output_ref.path)
-                # log writing the data
-            if output_ref.last_used_by == step.step_id:
-                # don't keep in memory if not used again
-                continue
-            if pipeline_config.optimize_memory:
-                # don't keep in memory if we're being careful with memory
-                continue
-            # otherwise, keep in memory if another step needs it
-            data[output_ref] = output_data
-            # log end of step
-    #TODO: add function to clean up the files, delete those not marked
-    # for retention
-    return 1
+    del data # should be empty at this point
+
+    if not (failed_steps and pipeline_config.retain_on_failure):
+        if verbose:
+            print("Cleaning up unwanted outputs.")
+        clean_up_outputs(pipeline_config)
+
+    return failed_steps
 
 
+def run_step(step: Step, data: dict):
+    """
+    Load or find a steps inputs, run it via the Step run method, and keep
+    or write outputs as appropriate. Params that are metadata refs get
+    loaded in Step run.
+    """
+    # load inputs by looking at each DataRef associated with the given step
+    step_inputs = {}
+    for input_name, (input_ref, ext) in step.input_refs.items():
+        if (input_ref, ext) not in data:
+            data[(input_ref, ext)] = DataModel.read(input_ref.path, ext)
+        step_inputs[input_name] = data[(input_ref, ext)]
 
+    step_outputs = step.run(**step_inputs)
 
+    for output_name, output_data in step_outputs.items():
+        output_ref = step.output_refs[output_name]
+        if output_ref.write:
+            output_data.write(output_ref.path)
+        # keep in data until we evaluate if we need it later
+        data[(output_ref, None)] = output_data
+
+def clean_up_outputs(pipeline_config: PipelineConfig):
+    """
+    Clean up the output files in the manifest, as indicated by their DataRef
+    attributes.
+        - If made_by is None, this is a pre-existing file, and we don't delete
+            it. This Is A Very Important Rule!
+        - If not marked for retention (DataRef retain) in the config file,
+            delete it.
+    """
+    for data_ref in pipeline_config.manifest.values():
+        if data_ref.made_by and data_ref.write and not data_ref.retain:
+            # unlink is a very sanitized way to say DELETE
+            data_ref.path.unlink(missing_ok=True)

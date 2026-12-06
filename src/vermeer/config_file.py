@@ -618,10 +618,13 @@ class PipelineConfig:
         if key in config:
             value = config[key]
         elif schema_rule.get("required", False):
-            self.add_problem(key, problem="Required, but not given.")
-            return None
-        elif "default" in schema_rule:
-            value = schema_rule["default"]
+            if "default" in schema_rule:
+                value = schema_rule["default"]
+            else:
+                self.add_problem(key, problem="Required, but not given.")
+                return None
+        # elif "default" in schema_rule:
+        #     value = schema_rule["default"]
         else:
             # optional and no default (ex: output_prefix)
             return None
