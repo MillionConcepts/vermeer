@@ -3,6 +3,7 @@ import pandas as pd
 import pdr
 import pyarrow.parquet as parquet
 from astropy.io import fits
+from errors import PipelineError
 
 class DataModel:
     """
@@ -58,12 +59,29 @@ class DataModel:
             return ImageModel(data, metadata, extension)
         elif isinstance(data, pd.DataFrame):
             return TableModel(data, metadata, extension)
+        raise PipelineError(
+            f" {filepath.name}[{extension}] is a {type(data).__name__}, not"
+            f"an ndarray or a pandas DataFrame when loaded by PDR."
+        )
 
     def get_value(self, key, default=None):
-        """ Get value etc from header or metadata."""
-        # flatten dict and look for key? copy PDR metaget probablyv
-        value = None
-        return value
+        """ Get value etc. from header or metadata."""
+        #TODO: we can use metaget for metadata that is a PDR Metadata Object,
+        # but not all metadata will be a Metadata Object bc not all data can
+        # be opened via PDR. all in all, once I know more about how we want
+        # to handle metadata, this can be done neater.
+        if isinstance(self.metadata, pdr.Metadata):
+            try:
+                value = self.metadata.metaget(key)
+            except:
+                return None
+        if key in self.metadata:
+            return self.metadata[key]
+        if self.extension:
+            section = self.metadata.get(self.extension, {})
+            if key in section:
+                return section[key]
+        return None
 
 def find_extension(pdr_object, extension=None):
     """

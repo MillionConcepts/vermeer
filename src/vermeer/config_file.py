@@ -1,12 +1,15 @@
 from pathlib import Path
 import yaml
 import re
-from .step import Step, Param, Input
+from datetime import datetime
+
 from . import __version__, SCHEMA_DIR, HARDWARE_DIR
 from .errors import ConfigError
-from datetime import datetime
-from .data_ref import DataRef, MetadataRef
+from .step import Step
+from .step_args import Param, MetadataRef, Input
+from .data_ref import DataRef
 from data_model import ImageModel, TableModel
+
 
 SCHEMA_TYPE_OPTIONS = {
     "str": str,
@@ -532,7 +535,7 @@ class PipelineConfig:
         already exists.
 
         Return DataRef object in self.manifest if it's a valid input or output.
-        Otherwis, returns None.
+        Otherwise, returns None.
         """
         #TODO: add check on DataModel type (image or table) of file / extension
         # combo of inputs. that's why data_model and extension are inputs here.
@@ -728,6 +731,11 @@ def param_to_str(value):
     outputs.
     """
     if value is MetadataRef:
+        if value.value is not None:
+            # if the value has been evaluated during the run, use actual value
+            return str(value.value)
+        # otherwise indicate where we plan to look for the value with the
+        # input / key pair
         return {"input": value.input_name, "key": value.key}
     else:
         return str(value)

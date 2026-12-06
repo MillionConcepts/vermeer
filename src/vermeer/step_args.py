@@ -1,0 +1,124 @@
+# Classes for argument types that are used to run a step (Input, Param, and
+# MetadataRef, which is a type of param)
+
+#TODO: Perhaps Param and Input should be subclasses of a larger step args
+# class? They both have required, hardware_default, etc
+
+from .data_model import DataModel
+
+class Param:
+    """
+    Class for describing the expectations of a parameter passed to a step.
+    We check given config parameter values against the param class instance.
+
+    Generally Params are single values (a string, an int, etc.). They are not
+    images or tables. Those should be labeled as Inputs for a Step.
+
+    If a config file does not provide a required param value, we check for a
+    hardware default in the given hardware file, then check for a default in
+    the param instance for the specific step.
+
+    Attributes:
+        type: Data type of the parameter (str etc.).
+        options: If only a limited number of inputs are acceptable, list all
+            options.
+        required: If the parameter is not required to be filled, set to False.
+        param_default: If the parameter for the step can have a default,
+            regardless of hardware, image type, etc.
+        hardware_default: Keyword for a default param value in a hardware file.
+        constraints: Tuple of lambda function for checks on the param, such
+            as a  min / max value. All constraints must pass.
+    """
+    def __init__(
+            self,
+            type,
+            options=None,
+            required=True,
+            param_default=None,
+            hardware_default=None,
+            constraints=(),
+    ):
+        self.type = type
+        self.options = options
+        self.required = required
+        self.param_default = param_default
+        self.hardware_default = hardware_default
+        self.constraints = constraints
+
+    def check(self, val):
+        """
+        Check a given param value is valid against its param description.
+        """
+        if type(val) is not self.type:
+            return val, (f"expected {self.type.__name__}, "
+                         f"got {type(val).__name__}.")
+        if self.options and val not in self.options:
+            return val, f"{val} not in list of options: {self.options}."
+        for constraint in self.constraints:
+            try:
+                valid = constraint(val)
+            except Exception as e:
+                return val, e
+        return valid, None
+
+
+class MetadataRef:
+    """
+    Class for holding references to metadata from a step's inputs that
+    will be used as parameters and are read in at run time (all other step
+    params are evaluated ahead of time). The input must be a valid input for
+    the given step.
+
+    These are written in the input config file like:
+    {input: image.fits, key: EXPTIME} where EXPTIME is in the metadata.
+    While loading params from the config file, properly formatted metadata
+    dicts are kept in step's params as MetadataRefs.
+
+    Attributes:
+        input_name: Name of input the metadata derives from.
+        key: Key in the metadata we want.
+        value: When the value for the Param is read in from input name + key
+            at run time, we set the value. This is for reporting back what
+            value was used.
+    """
+    def __init__(self, input_name: str, key: str):
+        self.input_name = input_name
+        self.key = key
+        self.value = None
+
+    def retrieve_metadata_val(self, input_data_model: DataModel, param: Param):
+        """ Get the metadata value from the input model's metadata."""
+        value = input_data_model.get_value(self.key)
+        if value is None:
+            return None, (f"{self.key} is not in the metadata of "
+                          f"{self.input_name} DataModel.")
+
+        # check value against param check because this wasn't done during the
+        # initial PipelingConfig
+        value, problem = param.check(value)
+        if problem is None:
+            self.value = value
+        return value, problem
+
+
+class Input:
+    """
+    Class for describing what we expect in an input file (much like Param,
+    above). These are for tables or images used by steps.
+
+    Attributes:
+        model_type: How we expect the input file to load (ndarray = ImageModel,
+            or TableModel for pandas DataFrame).
+        required: Is this file input required?
+        hardware_default: keyword for a default file name in a hardware file.
+            Ex: 'flat_field' for a flatfield file. Same as hardware_default
+            in Param.
+    """
+    def __init__(self,
+                 model_type: DataModel,
+                 required=True,
+                 hardware_default=None
+        ):
+        self.model_type = model_type
+        self.required = required
+        self.hardware_default = hardware_default
