@@ -2,6 +2,16 @@
 
 *Not everything is currently implemented as written.*
 
+### file / data tracking 
+
+| where | key | value | uniqueness | when |
+|---|---|---|---|---|
+| `pipeline_config.manifest` | path | `DataRef` | one per file| Config validation|
+| `step.input_refs` | input name | `(DataRef, extension)` | one per step's input| Config validation|
+| `step.output_refs` | output name | `DataRef` | one per step's output | Config validation |
+| `data` in `run_pipeline` | `(DataRef, extension)` | `DataModel` | one per piece of data in memory | Pipeline runtime|
+| `MetadataRef`, a param value | NA | `(input name, metadata key)` | one per step's param that is a metadata value | Config validation is when MetadataRef is made, value looked up at Pipeline runtime|
+
 ### classes
 
 **Class Step (this is based on JWST STPIPE)**

@@ -6,9 +6,9 @@ from datetime import datetime
 from . import __version__, SCHEMA_DIR, HARDWARE_DIR
 from .errors import ConfigError
 from .step import Step
-from .step_args import Param, MetadataRef, Input
+from .step_args import Param, MetadataRef
 from .data_ref import DataRef
-from .data_model import ImageModel, TableModel
+from .data_model import TableModel
 
 
 SCHEMA_TYPE_OPTIONS = {
