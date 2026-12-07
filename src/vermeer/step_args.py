@@ -132,6 +132,6 @@ class Input:
                  required=True,
                  hardware_default=None
         ):
-        self.model_type = model_type
+        self.model_type = model_type  #TODO: make this attribute name match DataRef
         self.required = required
         self.hardware_default = hardware_default

@@ -32,7 +32,7 @@ class DataRef:
             self.retain = retain
             self.used_by = used_by or []
             self.made_by = made_by
-            self.prev_steps = prev_steps or []
+            self.prev_steps = prev_steps or [] # not set or read rn
             self.data_model = data_model
 
     @property

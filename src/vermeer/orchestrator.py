@@ -31,7 +31,7 @@ def execute_pipeline(
         # problems that arise while configuring PipelineConfig are collected
         # and formatted like the config file
         problem_path = (config_file.parent /
-                    f"{config_error.run_ID}_problems.yml")
+                    f"{config_file.stem}_problems.yml")
         problem_path.write_text(str(config_error), encoding="utf-8",)
         if verbose:
             print(f"Problems were identified while evaluating the given config"
