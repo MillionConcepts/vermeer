@@ -18,3 +18,29 @@ Framework for defining and running calibration pipelines for images.
   - Run the pipeline by running each step: read in inputs, evaluate any metadata params, write outputs, keep outputs used later in memory if optimize_memory = False. 
 
 additional option: make the run verbose with `-v` or `--verbose`, the run will print overviews of what it's doing.  
+
+```mermaid
+---
+config:
+  theme: dark
+---
+flowchart TD
+    cli["cli.py main()<br/>vermeer [run_type] config.yml"]
+    subgraph orch["orchestrator.py: execute_pipeline()"]
+        pc["PipelineConfig(config_file)<br/>reads config, schema, hardware<br/>builds steps + manifest"]
+        choice{"run_type: validate or run?"}
+        rp["run_pipeline()<br/>each step: step.run() → process()"]
+        cu["clean_up()<br/>delete written files not retained"]
+        rep["write {run_ID}_config.yml<br/>in run folder, with run logs"]
+        problems["ConfigError<br/>write {run_ID}_problems.yml<br/>next to the config file, stop"]
+        val["write {run_ID}_config.yml<br/>to default_output_directory, stop"]
+        fail["a step fails:<br/>steps using its outputs are skipped"]
+    end
+
+    cli --> pc
+    pc -- problems --> problems
+    pc -- ok --> choice
+    choice -- validate only--> val
+    choice -- run pipeline --> rp --> cu --> rep
+    rp <-- issue arises during run --> fail
+```
