@@ -27,14 +27,14 @@ config:
 flowchart TD
     cli["cli.py main()<br/>vermeer [run_type] config.yml"]
     subgraph orch["orchestrator.py: execute_pipeline()"]
-        pc["PipelineConfig(config_file)<br/>reads config, schema, hardware<br/>builds steps + manifest"]
+        pc["PipelineConfig(config_file)<br/> - reads input config file, schema, hardware<br/> - builds steps as they will run"]
         choice{"run_type: validate or run?"}
         rp["run_pipeline()<br/>each step: step.run() → process()"]
-        cu["clean_up()<br/>delete written files not retained"]
+        cu["clean_up()<br/>delete written files not marked for retention"]
         rep["write {run_ID}_config.yml<br/>in run folder, with run logs"]
-        problems["ConfigError<br/>write {run_ID}_problems.yml<br/>next to the config file, stop"]
-        val["write {run_ID}_config.yml<br/>to default_output_directory, stop"]
-        fail["a step fails:<br/>steps using its outputs are skipped"]
+        problems["ConfigError<br/>writes {run_ID}_problems.yml<br/>next to the config file, then stops"]
+        val["write {run_ID}_config.yml<br/>to default_output_directory, then stops"]
+        fail["a step fails:<br/>steps using its outputs are skipped and errors are logged"]
     end
 
     cli --> pc
