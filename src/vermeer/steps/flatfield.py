@@ -36,7 +36,7 @@ class FlatField(Step):
         'flat': Input(ImageModel, hardware_default='flat_field')
     }
     outputs = {'image': ImageModel}
-    inherits = {'image':'image'}
+    inherit = {'image':'image'}
     # for tracking metadata inheritance. below we are NOT using it to assign
     # metadata, so this methodology needs work.
 
