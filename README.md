@@ -24,15 +24,15 @@ additional option: make the run verbose with `-v` or `--verbose`, the run will p
 config:
   theme: dark
   themeVariables:
-  fontSize: 10px
+  fontSize: 5px
   flowchart:
     nodeSpacing: 5
-    rankSpacing: 45
+    rankSpacing: 20
     padding: 6
 ---
 flowchart TD
     cli["cli.py main()<br/>vermeer [run_type] config.yml"]
-    subgraph orch["orchestrator.py: execute_pipeline()"]
+    subgraph orch["orchestrator.py &nbsp;&nbsp;&nbsp&nbsp;&nbsp;&nbsp&nbsp;&nbsp;&nbsp&nbsp;&nbsp;&nbsp&nbsp;&nbsp;&nbsp&nbsp;&nbsp;&nbsp&nbsp;&nbsp;&nbsp&nbsp;&nbsp;&nbsp&nbsp;&nbsp;&nbsp&nbsp;&nbsp;&nbsp&nbsp;&nbsp;&nbsp&nbsp;&nbsp;&nbsp&nbsp;&nbsp;&nbsp"]
         pc["PipelineConfig(config_file)<br/> - reads input config file, schema, hardware<br/> - builds steps as they will run"]
         choice{"run_type: validate or run?"}
         rp["run_pipeline()<br/>each step: step.run() → process()"]
