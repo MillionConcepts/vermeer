@@ -428,14 +428,24 @@ class PipelineConfig:
                 # use a hardware default, don't fill it
                 continue
             elif step_input.hardware_default in self.hardware:
-                # use a hardware default if required and there is one
-                input_file = self.hardware[step_input.hardware_default]
+                # if a hardware default is used, it will get evaluated in
+                # check_hardware like a config file hardware designation
+                input_file = f"HARDWARE[{step_input.hardware_default}]"
             else:
                 self.add_problem(
                     CALIBRATION_STEPS, step_id, INPUTS, key,
                     problem=f"{key} is required input, but was not given, nor"
                             f"is there a hardware default."
                     )
+                continue
+            input_file = self.check_hardware(input_file, step_id, INPUTS, key)
+            if input_file is None:
+                continue
+            if not isinstance(input_file, str):
+                self.add_problem(
+                    CALIBRATION_STEPS, step_id, INPUTS, key,
+                    problem=f"Input must be a file name, got {input_file}."
+                )
                 continue
             input_file, extension = self.check_for_extension(
                 input_file, step_id, key,
