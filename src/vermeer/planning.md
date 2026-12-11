@@ -174,13 +174,17 @@ If a step fails and retain_on_failur = True, all written files are kept. Otherwi
 ## TO DO: 
 
   - logging: only for the pipeline run portion or the validation portion too? 
+    - put it all in run record yaml 
   - type hints
   - check input and output DataModels 
-    - probably in Step `run`
-    - Is it the DataModel type we expect?
-    - check dtype compatability? shape compatability? etc 
+    - a lot of that will now be handled with errors
+      - probably in Step `run`
+      - Is it the DataModel type we expect?
+      - check dtype compatability? shape compatability? etc 
   - ability to load specific cols or rows from a table? instead of just passing the whole df. Or a way to indicate the relevant col names. 
+    - dark correction step using some kind of table: exp time vs exponential dark vals 
   - Writing and passing metadata 
+  - assume unit for config unless different unit in metadata etc 
     - how to note when a step changes metadata
     - metadata inheritance? 
     - metadata key defs in hardware default file? but it's not really a hardware thing 
@@ -188,7 +192,14 @@ If a step fails and retain_on_failur = True, all written files are kept. Otherwi
     - don't actually write metadata rn, only pass on to objects kept in memory. 
     - units. check / modify units? 
       - Ex: what if exposure time is in ms but we want s 
-  - not require specific filenames for inputs / outputs? allow user to use a random word for piping inputs / outputs and then use default names?
+      - HARDCODE THIS 
+  - not require specific filenames for inputs / outputs? allow user to use a random word for piping inputs / outputs and then use default names? DONT DO THIS 
   - step config: for different conda envs, require previous steps to be run, etc 
+    - different conda envs: ignore this rn
   - bulk processing mode 
   - hard coding some key names from the config schema in the pipeline / PipelineConfig... unavoidable? 
+
+  - for run id: make time plus random string, check if that folder in outputs exists, if it does,
+    make a new one 
+  Artemis specific: 
+  - implement modules for all steps we think artemis will need

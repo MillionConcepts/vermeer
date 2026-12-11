@@ -59,8 +59,8 @@ class Param:
         for constraint, constraint_desc in self.constraints:
             try:
                 valid_val = constraint(val)
-            except Exception:
-                valid_val = False
+            except Exception as e:
+                return val, f"The param must be {constraint_desc}: {e}."
             if not valid_val:
                 return val, f"The param must be {constraint_desc}."
         return val, None

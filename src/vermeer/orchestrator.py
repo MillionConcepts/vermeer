@@ -3,7 +3,7 @@ from pathlib import Path
 import warnings
 from datetime import datetime, timezone
 
-from .config_file import PipelineConfig
+from .pipeline_config import PipelineConfig
 from .errors import ConfigError
 from .step import Step
 from .data_model import DataModel

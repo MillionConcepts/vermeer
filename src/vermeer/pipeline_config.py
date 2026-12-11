@@ -10,6 +10,33 @@ from .step_args import Param, MetadataRef
 from .data_ref import DataRef
 from .data_model import TableModel
 
+# WORDS FROM THE CONFIG FILE WE USE FOR STRUCTURING THE CONFIG FILE SCHEMA
+# AND ALSO THE PROBLEMS REPORT
+# It's easier to keep them here than hard code them all over the place.
+CONFIG_FILE = "config_file"
+SCHEMA_VERSION = "schema_version"
+PIPELINE_SOFTWARE_VERSION = "pipeline_software_version"
+CALIBRATION_STEPS = "calibration_steps"
+STEP_REQUIREMENTS = "step_requirements"
+CALIBRATION_DIRECTORY = "calibration_directory"
+DEFAULT_INPUT_DIRECTORY = "default_input_directory"
+DEFAULT_OUTPUT_DIRECTORY = "default_output_directory"
+HARDWARE_ID = "hardware_id"
+OPTIMIZE_MEMORY = "optimize_memory"
+OUTPUT_PREFIX = "output_prefix"
+STEP_ID = "step_id"
+STEP = "step"
+INPUTS = "inputs"
+OUTPUTS = "outputs"
+RETAIN = "retain"
+PARAMS = "params"
+
+# file / folder names
+RUN_ID_FORMAT = "%Y%m%dT%H%M%SZ"
+RUN_DIRECTORY_NAME = "run_{run_ID}"
+SCHEMA_FILENAME = "config_schema_{schema_version}.yml"
+HARDWARE_FILENAME = "{hardware_id}.yml"
+DEFAULT_STEP_ID_PREFIX = "step_"
 
 SCHEMA_TYPE_OPTIONS = {
     "str": str,
@@ -42,7 +69,7 @@ class PipelineConfig:
 
         # for now, run ID is just date / time. could have run ID be a
         # CLI option.
-        self.run_ID = datetime.now().strftime("%Y%m%dT%H%M%SZ")
+        self.run_ID = datetime.now().strftime(RUN_ID_FORMAT)
 
         # problems found in the input config during verification get saved with
         # keys matching the config structure.
@@ -55,15 +82,15 @@ class PipelineConfig:
         try:
             config = read_yaml(self.config_file)
         except ConfigError as e:
-            self.add_problem("config_file", problem=str(e))
+            self.add_problem(CONFIG_FILE, problem=str(e))
             raise self.config_roadblock()
 
-        schema_version = config.get("schema_version")
+        schema_version = config.get(SCHEMA_VERSION)
         self.schema_version, self.schema = self.get_schema(
             None if schema_version is None else str(schema_version)
         )
 
-        software_version = config.get("pipeline_software_version")
+        software_version = config.get(PIPELINE_SOFTWARE_VERSION)
         self.software_version = self.check_software_version(
             None if software_version is None else str(software_version)
         )
@@ -81,7 +108,7 @@ class PipelineConfig:
         # for keys in the config schema, check their values match the schema
         # rules and set it as attribute if the checks pass.
         for key, schema_rule in self.schema.items():
-                if key in ("calibration_steps", "step_requirements"):
+                if key in (CALIBRATION_STEPS, STEP_REQUIREMENTS):
                 # we don't want to set / check calibration steps here.
                 # the Step definitions we check against are not in the
                 # config schema file.
@@ -91,24 +118,24 @@ class PipelineConfig:
 
         # this could be more elegant ...
         if any(key in self.config_problems for key in (
-                "calibration_directory",
-                "default_input_directory",
-                "default_output_directory")):
+                CALIBRATION_DIRECTORY,
+                DEFAULT_INPUT_DIRECTORY,
+                DEFAULT_OUTPUT_DIRECTORY)):
             raise self.config_roadblock()
 
         # each run writes its outputs to its folder in the output dir
-        self.run_directory = (self.default_output_directory
-                              / f"run_{self.run_ID}")
+        self.run_directory = (getattr(self, DEFAULT_OUTPUT_DIRECTORY)
+                              / RUN_DIRECTORY_NAME.format(run_ID=self.run_ID))
 
         # load hardware if a hardware ID is given, otherwise hardware = {}
-        self.hardware = self.get_hardware(getattr(self, "hardware_id", None))
+        self.hardware = self.get_hardware(getattr(self, HARDWARE_ID, None))
 
         # load steps, add each unique input and output file to the manifest
         self.manifest = {}
         self.steps = []
         # get list of calibration_steps from config
         step_list = self.get_cal_steps_from_config(
-            config.get("calibration_steps") or None
+            config.get(CALIBRATION_STEPS) or None
         )
         # check each step against its Step subclass expectations
         for step_num, step in enumerate(step_list):
@@ -118,7 +145,7 @@ class PipelineConfig:
         # that overrides a False write designation for outputs used later in
         # the pipeline to conserve memory (i.e., don't hold in memory between
         # steps)
-        if getattr(self, "optimize_memory", False):
+        if getattr(self, OPTIMIZE_MEMORY, False):
             for dataref in self.manifest.values():
                 if dataref.made_by and dataref.used_by:
                     dataref.write = True
@@ -135,26 +162,28 @@ class PipelineConfig:
         file. Raises an error when the rest of the config cannot be checked.
         """
         if schema_version is None:
-            self.add_problem("schema_version",
+            self.add_problem(SCHEMA_VERSION,
                              problem=f"No YAML schema version given. To "
                                      f"further check the given config, please "
-                                     f"add a valid schema_version."
+                                     f"add a valid {SCHEMA_VERSION}."
                              )
             raise self.config_roadblock()
         # perhaps this path standard should be defined somewhere more obvious
-        schema_path = SCHEMA_DIR / f"config_schema_{schema_version}.yml"
+        schema_path = SCHEMA_DIR / SCHEMA_FILENAME.format(
+            schema_version=schema_version
+        )
         if not schema_path.is_file():
-            self.add_problem("schema_version",
+            self.add_problem(SCHEMA_VERSION,
                              problem=f"No schema found at {schema_path}. To "
                                      f"further check the given config, please "
-                                     f"add a valid schema_version."
+                                     f"add a valid {SCHEMA_VERSION}."
             )
             raise self.config_roadblock()
         try:
             return schema_version, read_yaml(schema_path)
         except ConfigError as e:
             self.add_problem(
-                "schema_version",
+                SCHEMA_VERSION,
                 problem=f"Schema file can't be read correctly: {e}."
             )
             raise self.config_roadblock()
@@ -165,12 +194,12 @@ class PipelineConfig:
         Raises an error when the rest of the config cannot be checked.
         """
         if software_version is None:
-            self.add_problem("pipeline_software_version",
+            self.add_problem(PIPELINE_SOFTWARE_VERSION,
                              problem=f"Software version required to proceed."
                              )
             raise self.config_roadblock()
         if software_version != __version__:
-            self.add_problem("pipeline_software_version",
+            self.add_problem(PIPELINE_SOFTWARE_VERSION,
                              problem=f"Config is for v. {software_version}, "
                                      f"but this is v. {__version__}."
                              )
@@ -187,10 +216,12 @@ class PipelineConfig:
             # pipeline without a hardware file.
             return {}
         # perhaps this path standard should be defined somewhere more obvious
-        hardware_path = HARDWARE_DIR / f"{hardware_id}.yml"
+        hardware_path = HARDWARE_DIR / HARDWARE_FILENAME.format(
+            hardware_id=hardware_id
+        )
         if not hardware_path.is_file():
             self.add_problem(
-                "hardware_id",
+                HARDWARE_ID,
                 problem=f"Hardware code {hardware_id} is not a valid"
                         f"hardware file ({hardware_path}) in"
                         f" {HARDWARE_DIR}. Checking the rest of the config"
@@ -201,30 +232,79 @@ class PipelineConfig:
             return read_yaml(hardware_path)
         except ConfigError as e:
             self.add_problem(
-                "hardware_id",
+                HARDWARE_ID,
                 problem=f"Hardware file can't be read correctly: {e}. "
                         f"Checking the rest of the config as though there is"
                         f" no hardware file."
             )
             return {}
 
+    def check_hardware(
+            self,
+            value,
+            step_id,
+            in_or_par,
+            key,
+    ):
+        """
+        Check if an input or param is pointing to a hardware value. If it's
+        not, return the original value. If it is, check if it's an available
+        hardware value and return it.
+
+        We accept any variation of:
+            - HARDWARE[HARDWARE_KEY]
+            - hardware[HARDWARE_KEY]
+            - Hardware[HARDWARE_KEY]
+
+        Arguments:
+            value: Whatever the config file says for the input or param value.
+            step_id: step ID we are checking, for problem logging.
+            in_or_par: input or param, for problem logging.
+            key: key of input or param value, for problem logging.
+        """
+        if value in ("hardware[]", "HARDWARE[]", "Hardware[]", "Hardware",
+                     "hardware", "HARDWARE"):
+            self.add_problem(
+                CALIBRATION_STEPS, step_id, in_or_par, key,
+                problem=f"{value} needs to point at a key in the "
+                        f"hardware file, like HARDWARE[KEY_NAME]."
+            )
+            return None
+        elif not (isinstance(value, str) and value.startswith(
+                ("hardware[", "HARDWARE[", "Hardware["))
+                and value.endswith("]")
+        ):
+            return value
+        hardware_key = value[len("hardware["):-1]
+
+        #TODO: this is case sensitive re hardware keys. we could change that
+        # if we want.
+        if hardware_key not in self.hardware:
+            self.add_problem(
+                CALIBRATION_STEPS, step_id, in_or_par, key,
+                problem=f"{hardware_key} is not a valid key in the hardware "
+                        f"file. "
+                )
+            return None
+        return self.hardware[hardware_key]
+
     def get_cal_steps_from_config(self, cal_steps: list | str | None):
         """ Get list of calibration steps from the config file, if given. """
         if cal_steps is None:
-            self.add_problem("calibration_steps",
+            self.add_problem(CALIBRATION_STEPS,
                              problem="No calibration step list is given, we"
                                      "can't run a pipeline with no steps."
                              )
             return []
         if type(cal_steps) != list:
-            self.add_problem("calibration_steps",
+            self.add_problem(CALIBRATION_STEPS,
                              problem=f"Calibration steps are not written as a "
                                      f"list. See {self.schema_version} schema "
                                      f"file in {SCHEMA_DIR} "
                              )
             return []
         if len(cal_steps) == 0:
-            self.add_problem("calibration_steps",
+            self.add_problem(CALIBRATION_STEPS,
                              problem="You can't run a pipeline with no steps."
                              )
             return []
@@ -248,43 +328,45 @@ class PipelineConfig:
         """
         # a step must be a dict of step keys
         if not isinstance(step, dict):
-            self.add_problem("calibration_steps", "step_"+str(step_num),
+            self.add_problem(CALIBRATION_STEPS,
+                             DEFAULT_STEP_ID_PREFIX+str(step_num),
                              problem=f"Each step must be a mapping, got: "
                                      f"{step!r}."
                              )
             return
         # evaluate step_id, or set one if not given
-        if "step_id" not in step:
-            step_id = "step_"+str(step_num)
+        if STEP_ID not in step:
+            step_id = DEFAULT_STEP_ID_PREFIX+str(step_num)
         else:
-            step_id = step["step_id"]
+            step_id = step[STEP_ID]
             if step_id in [s.step_id for s in self.steps]:
-                step_id = "step_"+str(step_num)+"_"+step["step_id"]
+                step_id = DEFAULT_STEP_ID_PREFIX+str(step_num)+"_"+step[STEP_ID]
                 self.add_problem(
-                    "calibration_steps", step_id, "step_id",
+                    CALIBRATION_STEPS, step_id, STEP_ID,
                     problem=f"Duplicate step_id assigned for this step, a "
-                            f"previous step also used {step['step_id']}. Step"
+                            f"previous step also used {step[STEP_ID]}. Step"
                             f"was renamed to {step_id}."
                 )
         for key in step.keys():
-            if key not in self.schema["calibration_steps"]["step_requirements"]:
-                self.add_problem("calibration_steps", step_id, key,
+            if key not in self.schema[CALIBRATION_STEPS][STEP_REQUIREMENTS]:
+                self.add_problem(CALIBRATION_STEPS, step_id, key,
                                  problem=f"{key} is not a valid input for a "
                                          f"calibration step."
                                  )
         # use "step" key to point to a Step subclass, if there isn't a valid
         # one, don't proceed with add_step to the step list
-        step_name = step.get("step") or None
+        step_name = step.get(STEP) or None
         if step_name is None:
-            self.add_problem("calibration_steps", step_id, "step",
-                             problem="No 'step' key listed for this step. We "
-                                     "don't know what Step subclass to use. "
-                                     "This step will not be further evaluated."
+            self.add_problem(CALIBRATION_STEPS, step_id, STEP,
+                             problem=f"No '{STEP}' key listed for this step. "
+                                     f"We don't know what Step subclass to "
+                                     f"use. This step will not be further "
+                                     f"evaluated."
                              )
             return
         step_class = Step.all_steps.get(step_name)
         if step_class is None:
-            self.add_problem("calibration_steps", step_id, "step",
+            self.add_problem(CALIBRATION_STEPS, step_id, STEP,
                              problem=f"'{step_name}' is not a known step "
                                      f"subclass. This step will not be further"
                                      f" evaluated."
@@ -294,18 +376,18 @@ class PipelineConfig:
         # and compare against its step class. Fill defaults where applicable.
         inputs = self.get_inputs(
             step_class,
-            step.get("inputs") or {},
+            step.get(INPUTS) or {},
             step_id
         )
         outputs = self.get_outputs(
             step_class,
-            step.get("outputs") or {},
-            step.get("retain") or {},
+            step.get(OUTPUTS) or {},
+            step.get(RETAIN) or {},
             step_id,
         )
         params = self.get_params(
             step_class,
-            step.get("params") or {},
+            step.get(PARAMS) or {},
             inputs,
             step_id
         )
@@ -333,7 +415,7 @@ class PipelineConfig:
         for key in config_inputs:
             if key not in step_class.inputs:
                 self.add_problem(
-                    "calibration_steps", step_id, "inputs", key,
+                    CALIBRATION_STEPS, step_id, INPUTS, key,
                     problem=f"{key} is not a valid input key for "
                             f"{step_class.step_name}."
                 )
@@ -350,7 +432,7 @@ class PipelineConfig:
                 input_file = self.hardware[step_input.hardware_default]
             else:
                 self.add_problem(
-                    "calibration_steps", step_id, "inputs", key,
+                    CALIBRATION_STEPS, step_id, INPUTS, key,
                     problem=f"{key} is required input, but was not given, nor"
                             f"is there a hardware default."
                     )
@@ -384,7 +466,7 @@ class PipelineConfig:
         for key in config_outputs:
             if key not in step_class.outputs:
                 self.add_problem(
-                    "calibration_steps", step_id, "outputs", key,
+                    CALIBRATION_STEPS, step_id, OUTPUTS, key,
                     problem=f"{key} is not a valid output key of "
                             f"{step_class.step_name}."
                 )
@@ -392,13 +474,13 @@ class PipelineConfig:
         for key in config_retain:
             if key not in step_class.outputs:
                 self.add_problem(
-                    "calibration_steps", step_id, "retain", key,
+                    CALIBRATION_STEPS, step_id, RETAIN, key,
                     problem=f"Not a valid output of {step_class.step_name}, "
                             f"can't retain."
                 )
             if not isinstance(config_retain.get(key), bool):
                 self.add_problem(
-                    "calibration_steps", step_id, "retain", key,
+                    CALIBRATION_STEPS, step_id, RETAIN, key,
                     problem="Retain policy must be 'true' or 'false'."
                 )
         # load configured or raise problem if outputs aren't present
@@ -421,7 +503,7 @@ class PipelineConfig:
                     # case in which an output path is already the output path
                     # for another step
                     self.add_problem(
-                        "calibration_steps", step_id, "outputs", key,
+                        CALIBRATION_STEPS, step_id, OUTPUTS, key,
                         problem=f"This output path would overwrite "
                                 f"{prev_dataref.made_by}'s output {path}."
                     )
@@ -429,7 +511,7 @@ class PipelineConfig:
                     # case in which an output path is already the input path
                     # for a previous step
                     self.add_problem(
-                        "calibration_steps", step_id, "outputs", key,
+                        CALIBRATION_STEPS, step_id, OUTPUTS, key,
                         problem=f"{path} is already read in as input by "
                                 f"{prev_dataref.used_by}."
                     )
@@ -462,7 +544,7 @@ class PipelineConfig:
             # default is being set instead
             if key not in step_class.params:
                 self.add_problem(
-                    "calibration_steps", step_id, "params", key,
+                    CALIBRATION_STEPS, step_id, PARAMS, key,
                     problem=f"Not a valid param of {step_class.step_name}."
                 )
 
@@ -473,18 +555,22 @@ class PipelineConfig:
                 value = config_params[key]
             elif not param.required:
                 continue
-            elif (param.hardware_default and
-                  param.hardware_default in self.hardware):
-                value = self.hardware[param.hardware_default]
+            elif param.hardware_default in self.hardware:
+                # treat a default hardware param the same as the user inputting
+                # a hardware reference
+                value = f"HARDWARE[{param.hardware_default}]"
             elif param.param_default is not None:
-                    value = param.param_default
+                value = param.param_default
             else:
                 # no fallbacks found for required param that wasn't set
                 self.add_problem(
-                        "calibration_steps", step_id, "params", key,
+                        CALIBRATION_STEPS, step_id, PARAMS, key,
                         problem="Required param, and there's no default to "
                                 "use."
                     )
+                continue
+            value = self.check_hardware(value, step_id, PARAMS, key)
+            if value is None:
                 continue
             value = self.check_param(param, value, inputs, step_id, key)
             if value is None:
@@ -506,7 +592,7 @@ class PipelineConfig:
             # inputs.
             if not (len(value) == 2 and "input" in value and "key" in value):
                 self.add_problem(
-                    "calibration_steps", step_id, "params", key,
+                    CALIBRATION_STEPS, step_id, PARAMS, key,
                     problem=f"To reference metadata in a param, the dict must"
                             f"indicate an 'input' and a 'key' for the metadata"
                             f"value."
@@ -514,7 +600,7 @@ class PipelineConfig:
                 return None
             if value["input"] not in inputs:
                 self.add_problem(
-                    "calibration_steps", step_id, "params", key,
+                    CALIBRATION_STEPS, step_id, PARAMS, key,
                     problem=f"Input value for a param value in metadata must"
                             f" be an input given for this step."
                 )
@@ -524,7 +610,7 @@ class PipelineConfig:
         value, problem = param.check(value)
         if problem:
             self.add_problem(
-                "calibration_steps", step_id, "params", key,
+                CALIBRATION_STEPS, step_id, PARAMS, key,
                 problem=problem
             )
             return None
@@ -544,7 +630,7 @@ class PipelineConfig:
         )
         if parsed is None:
             # input file name is bad and will probably pick up a problem later
-            self.add_problem("calibration_steps", step_id, "inputs", key,
+            self.add_problem(CALIBRATION_STEPS, step_id, INPUTS, key,
                              problem=f"Given filename for the input, {input_file} "
                                      f"has brackets but no clear extension."
                              )
@@ -574,8 +660,8 @@ class PipelineConfig:
 
         # check for input file in given inputs folder + cal folder
         input_path = Path(input_file)
-        for folder in (self.default_input_directory,
-                       self.calibration_directory
+        for folder in (getattr(self, DEFAULT_INPUT_DIRECTORY),
+                       getattr(self, CALIBRATION_DIRECTORY)
                        ):
             if (folder / input_path).is_file():
                 input_path = (folder / input_path).resolve()
@@ -587,7 +673,7 @@ class PipelineConfig:
         if not input_path.is_file():
         # input file cannot be found / doesn't exist from previous step
             self.add_problem(
-                "calibration_steps", step_id, "inputs", input_name,
+                CALIBRATION_STEPS, step_id, INPUTS, input_name,
                 problem=f"File {input_path} doesn't exist. Check spelling, "
                         f"directories, or previous step output paths."
             )
@@ -600,7 +686,7 @@ class PipelineConfig:
         by step class. Use output prefix at beginning if defined in config
         file. Suffix determined by output model_type for the step.
         """
-        prefix = getattr(self, "output_prefix", None)
+        prefix = getattr(self, OUTPUT_PREFIX, None)
         if model_type is TableModel:
             filename = f"{prefix}_{step_id}_{key}.parquet" if prefix else \
                 f"{step_id}_{key}.parquet"
