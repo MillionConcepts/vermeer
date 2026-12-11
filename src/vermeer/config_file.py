@@ -726,8 +726,8 @@ class PipelineConfig:
                 path = str(ref.path)
                 inputs[name] = path if extension is None else \
                     f"{path}[{extension}]"
-            config_report["calibration_steps"].append(
-                {"id": step.step_id,
+            step_report = {
+                "id": step.step_id,
                 "step": step.step_name,
                 "params": {name: param_to_str(value)
                            for name, value in step.param_vals.items()},
@@ -736,7 +736,13 @@ class PipelineConfig:
                             for name, ref in step.output_refs.items()},
                 "retain": {name: str(ref.retain)
                            for name, ref in step.output_refs.items()},
-            })
+            }
+            # include step run info if applicable. include STARTED and
+            # COMPLETED
+            if step.run_log["status"] != "NOT_RUN":
+                step_report["run_log"] = step.run_log
+            config_report["calibration_steps"].append(step_report)
+
         return yaml.safe_dump(config_report, sort_keys=False)
 
 

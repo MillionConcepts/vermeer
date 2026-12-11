@@ -46,7 +46,7 @@ class Param:
         self.param_default = param_default
         self.hardware_default = hardware_default
         self.constraints = constraints
-
+#TODO: add unit attribute and checks for some steps
     def check(self, val):
         """
         Check a given param value is valid against its param description.

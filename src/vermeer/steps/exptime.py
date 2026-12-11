@@ -29,7 +29,8 @@ class ExposureTime(Step):
     """
     params = {
         'exptime': Param(dtype=float,
-                         constraints=((lambda x: x > 0, "greater than zero"),)
+                         constraints=((lambda x: x > 0, "greater than zero"),
+                        )
                          ),
     }
     inputs = {'image': Input(ImageModel)}
@@ -38,9 +39,4 @@ class ExposureTime(Step):
     def process(self, image: ImageModel, exptime: float):
         data = image.data / exptime
         return {'image': ImageModel(data, image.metadata)}
-
-
-
-
-
 

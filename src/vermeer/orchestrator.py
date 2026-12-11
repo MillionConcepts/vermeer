@@ -1,5 +1,7 @@
 from typing import Literal
 from pathlib import Path
+import warnings
+from datetime import datetime, timezone
 
 from .config_file import PipelineConfig
 from .errors import ConfigError
@@ -105,15 +107,41 @@ def run_pipeline(pipeline_config: PipelineConfig, verbose: bool):
                    if data_ref.made_by in failed_steps]
         if missing:
             failed_steps.add(step.step_id)
+            step.run_log["status"] = "FAILED"
+            step.run_log["errors"].append(
+                f"Missing input from an earlier step: {', '.join(missing)}."
+            )
             continue
 
-        try:
-            run_step(step, data)
-        # this kind of stuff will go in logging
-        except Exception as error:
-            if verbose:
-                print(f"{step.step_id} had a problem: {error}.")
-            failed_steps.add(step.step_id)
+        with warnings.catch_warnings(record=True) as warn:
+            warnings.simplefilter("always")
+            # resource warnings from PDR lazy load?
+            warnings.simplefilter("ignore", ResourceWarning)
+            try:
+                step.run_log["start_time"] = (
+                    datetime.now(timezone.utc).isoformat(timespec="microseconds"))
+                step.run_log["status"] = "STARTED"
+
+                run_step(step, data)
+
+                step.run_log["status"] = "COMPLETED"
+
+            except Exception as error:
+                step.run_log["errors"].append(
+                    f"{type(error).__name__}: {error}"
+                )
+                if verbose:
+                    print(f"{step.step_id} failed. See step run_log after "
+                          f"pipeline run is complete.")
+                failed_steps.add(step.step_id)
+
+        step.run_log["warnings"] = list(dict.fromkeys(
+                f"{w.category.__name__}: {w.message}" for w in warn
+            ))
+        # stop time is out of the try / except block to log a stop time even
+        # if there are problems
+        step.run_log["stop_time"] = (
+            datetime.now(timezone.utc).isoformat(timespec="microseconds"))
 
         # optimize_memory means minimal data in memory between steps
         if pipeline_config.optimize_memory:

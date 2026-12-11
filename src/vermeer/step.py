@@ -38,6 +38,15 @@ class Step:
         self.input_refs = input_refs or {}    # dicts of DataRef objects
         self.output_refs = output_refs or {}  # dicts of DataRef objects
 
+        # for tracking run info when pipeline_config runs
+        self.run_log = {
+            "status": "NOT_RUN",
+            "start_time": None,
+            "stop_time": None,
+            "warnings": [],
+            "errors": [],
+        }
+
     def __init_subclass__(cls, **kwargs):
         """ For every step subclass, load to step registry."""
         super().__init_subclass__(**kwargs)
@@ -71,7 +80,8 @@ class Step:
                     # metadata value, then we don't want to use a default value
                     # when there's an error
                     raise PipelineError(f" Param {name} has a problem: "
-                                        f"{problem}.")
+                                        f"{problem}")
+
             params[name] = value
 
         #TODO: if we allow configuration of each step, this bit will be more
