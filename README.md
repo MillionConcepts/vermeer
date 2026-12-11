@@ -23,6 +23,12 @@ additional option: make the run verbose with `-v` or `--verbose`, the run will p
 ---
 config:
   theme: dark
+  themeVariables:
+  fontSize: 10px
+  flowchart:
+    nodeSpacing: 5
+    rankSpacing: 45
+    padding: 6
 ---
 flowchart TD
     cli["cli.py main()<br/>vermeer [run_type] config.yml"]
