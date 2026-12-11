@@ -31,10 +31,10 @@ config:
     padding: 6
 ---
 flowchart TD
-    cli["cli.py main()<br/>vermeer [run_type] config.yml"]
+    cli["cli.py main()<br/>vermeer [command] config.yml"]
     subgraph orch["orchestrator.py &nbsp;&nbsp;&nbsp&nbsp;&nbsp;&nbsp&nbsp;&nbsp;&nbsp&nbsp;&nbsp;&nbsp&nbsp;&nbsp;&nbsp&nbsp;&nbsp;&nbsp&nbsp;&nbsp;&nbsp&nbsp;&nbsp;&nbsp&nbsp;&nbsp;&nbsp&nbsp;&nbsp;&nbsp&nbsp;&nbsp;&nbsp&nbsp;&nbsp;&nbsp&nbsp;&nbsp;&nbsp"]
         pc["PipelineConfig(config_file)<br/> - reads input config file, schema, hardware<br/> - builds steps as they will run"]
-        choice{"run_type: validate or run?"}
+        choice{"command: validate or run?"}
         rp["run_pipeline()<br/>each step: step.run() → process()"]
         cu["clean_up()<br/>delete written files not marked for retention"]
         rep["write {run_ID}_config.yml<br/>in run folder, with run logs"]

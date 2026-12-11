@@ -4,8 +4,8 @@ from ..data_model import ImageModel
 
 class ExposureTime(Step):
     """
-    Divide data by the exposure time. Really, you could use this to divide
-    data by any scalar value.
+    Divide data by the exposure time.
+    Really, you could use this to divide data by any scalar value.
 
     Params:
         - exptime: Exposure time.
@@ -34,7 +34,7 @@ class ExposureTime(Step):
                          ),
     }
     inputs = {'image': Input(ImageModel)}
-    outputs = {'image': Input(ImageModel)}
+    outputs = {'image': ImageModel}
 
     def process(self, image: ImageModel, exptime: float):
         data = image.data / exptime

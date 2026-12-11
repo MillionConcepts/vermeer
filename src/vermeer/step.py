@@ -96,3 +96,47 @@ class Step:
         """ Process methods are written in the step subclasses. """
         raise NotImplementedError(f"{self.step_name} has no process method. "
                                   f"This may not be a valid step. ")
+
+
+    @classmethod
+    def describe(cls) -> str:
+        """ Describe a step briefly, including inputs / outputs / params."""
+
+        description = ["\n", cls.summary() or "No step description available."]
+
+        # describe inputs
+        description.append("\nInputs:")
+        for name, step_input in cls.inputs.items():
+            required = "required" if step_input.required else "optional"
+            description.append(
+                f"  {name}: "
+                f"\n    model_type: {step_input.model_type.__name__}"
+                f"\n    required? {required}"
+                f"\n    hardware default: {step_input.hardware_default}")
+
+        # describe outputs
+        description.append("\nOutputs:")
+        for name, model_type in cls.outputs.items():
+            description.append(f"  {name}: {model_type.__name__}")
+
+        # describe params
+        description.append("\nParams:")
+        for name, param in cls.params.items():
+            required = "required" if param.required else "optional"
+            description.append(
+                f"  {name}: "
+                f"\n    dtype: {param.dtype.__name__}"
+                f"\n    required? {required}"
+                f"\n    default: {param.param_default}"
+                f"\n    hardware default: {param.hardware_default}")
+            if param.options:
+                description.append(f"    options: {param.options}")
+            for _, constraint_desc in param.constraints:
+                description.append(f"    constraint: must be {constraint_desc}")
+
+        return "\n".join(description)
+
+    @classmethod
+    def summary(cls) -> str:
+        """ First line of a step's docstring, for list_steps and describe."""
+        return (cls.__doc__ or "").strip().split("\n")[0]
