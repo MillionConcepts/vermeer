@@ -51,6 +51,17 @@ optimize_memory:
   required: False
   default: False
 
+# Prefix for adding to filenames instead of standard
+# naming convention
+output_prefix:
+  type: str
+  required: False
+
+# observation ID, optional for folder and file naming
+observation_id:
+  type: str
+  required: false
+
 # An ordered list of calibration processing steps to run.
 # We could list them a different way (eg [x, y, z])
 calibration_steps:
@@ -75,9 +86,3 @@ calibration_steps:
     retain:
       type: dict
       required: False
-
-# Prefix for adding to filenames instead of standard
-# naming convention
-output_prefix:
-  type: str
-  required: False

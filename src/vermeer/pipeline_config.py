@@ -33,10 +33,11 @@ PARAMS = "params"
 
 # file / folder names
 RUN_ID_FORMAT = "%Y%m%dT%H%M%SZ"
-RUN_DIRECTORY_NAME = "run_{run_ID}"
+RUN_DIRECTORY_NAME = "r{run_ID}"
 SCHEMA_FILENAME = "config_schema_{schema_version}.yml"
 HARDWARE_FILENAME = "{hardware_id}.yml"
 DEFAULT_STEP_ID_PREFIX = "step_"
+OBSERVATION_ID = "observation_id"
 
 SCHEMA_TYPE_OPTIONS = {
     "str": str,
@@ -123,9 +124,18 @@ class PipelineConfig:
                 DEFAULT_OUTPUT_DIRECTORY)):
             raise self.config_roadblock()
 
-        # each run writes its outputs to its folder in the output dir
-        self.run_directory = (getattr(self, DEFAULT_OUTPUT_DIRECTORY)
-                              / RUN_DIRECTORY_NAME.format(run_ID=self.run_ID))
+        # each run writes its outputs to its folder in the output dir.
+        # if an observation ID was given, all runs in go in that folder in the
+        # output folder.
+        output_directory = self.default_output_directory
+        observation_id = getattr(self, OBSERVATION_ID, None)
+        if observation_id is not None:
+            output_directory = output_directory / observation_id
+        run_folder_name = RUN_DIRECTORY_NAME.format(run_ID=self.run_ID)
+        output_prefix = getattr(self, OUTPUT_PREFIX, None)
+        if output_prefix:
+            run_folder_name = f"{output_prefix}_{run_folder_name}"
+        self.run_directory = output_directory / run_folder_name
 
         # load hardware if a hardware ID is given, otherwise hardware = {}
         self.hardware = self.get_hardware(getattr(self, HARDWARE_ID, None))

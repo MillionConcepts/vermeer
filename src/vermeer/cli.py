@@ -3,6 +3,7 @@ import sys
 from pathlib import Path
 
 from .orchestrator import execute_pipeline
+from .bulk_proc import execute_bulk
 from .step import Step
 
 
@@ -13,21 +14,33 @@ def main(argv=None):
     # validate and run both share config_file and verbose
     config_args = argparse.ArgumentParser(add_help=False)
     config_args.add_argument("config_file", type=Path)
+
     config_args.add_argument(
         "-v", "--verbose",
         action="store_true",
         help="Pipeline is more talkative while running.",
     )
-    commands.add_parser(
-        "validate",
-        parents=[config_args],
-        help="Checks a given config file without running it."
+
+    config_args.add_argument(
+        "-b","--bulk",
+        type=Path,
+        metavar="BULK_TABLE",
+        help="For bulk processing runs, where the config file is a template "
+             "filled in with values from the BULK_TABLE.",
     )
+
     commands.add_parser(
         "run",
         parents=[config_args],
         help="Checks a given config file, then runs the pipeline if "
              "there are no known errors."
+    )
+
+    commands.add_parser(
+        "validate",
+        parents=[config_args],
+        help="Checks a given config file, writes it as it will run if there "
+             "are no problems."
     )
 
     commands.add_parser(
@@ -63,17 +76,20 @@ def main(argv=None):
         print(step_class.describe())
         return 0
 
+    if args.bulk:
+        return execute_bulk(
+            args.command,
+            args.config_file.resolve(),
+            args.bulk.resolve(),
+            verbose=args.verbose
+        )
+
     # resolved once here, so everything after has the full path
     return execute_pipeline(
         args.command,
         args.config_file.resolve(),
         verbose=args.verbose
     )
-
-    @classmethod
-    def summary(cls) -> str:
-        """ First line of a step's docstring, for describe and list_steps."""
-        return (cls.__doc__ or "").strip().split("\n")[0]
 
 if __name__ == "__main__":
     sys.exit(main())
