@@ -1,3 +1,5 @@
+import copy
+from datetime import datetime, timezone
 from typing import Any
 
 from .step_args import MetadataRef
@@ -60,13 +62,10 @@ class Step:
         """
         Take inputs, load metadata parameters when needed, and pass inputs
         and parameters to the subclass to process.
-        """
-        #TODO: check input class DataModel types and other possible rules?
-        # could be a good place to implement mid-run checks in a config-type
-        # setting?
 
-        # collect params in a new dict before passing to process because
-        # we don't want to overwrite any MetadataRefs with just the value
+        Collects params in a new dict before passing to process because we
+        don't want to overwrite any MetadataRefs with just the value
+        """
         params = {}
         for name, value in self.param_vals.items():
             if isinstance(value, MetadataRef):
@@ -79,24 +78,45 @@ class Step:
                     # going to assume if a param is being set to a specific
                     # metadata value, then we don't want to use a default value
                     # when there's an error
-                    raise PipelineError(f" Param {name} has a problem: "
+                    raise PipelineError(f"Param {name} has a problem: "
                                         f"{problem}")
-
             params[name] = value
 
-        #TODO: if we allow configuration of each step, this bit will be more
-        # complicated because we could be using different conda envs etc
+        #TODO: check input and outputs are correct DataModel type.
         results = self.process(**inputs, **params)
 
-        #TODO: check outputs. same method as the above TODO probably.
+        # copy metadata for outputs who inherit metadata from an input
+        for output_name, input_name in self.inherit.items():
+            if input_name in inputs:
+                results[output_name].metadata = copy.deepcopy(
+                    inputs[input_name].metadata
+                )
+
+        self.update_metadata(
+            {name: model.metadata for name, model in results.items()},
+            {name: model.metadata for name, model in inputs.items()},
+            params,
+        )
+
+        # all output metadata gets basic history dict.
+        history = {
+            "step_id": self.step_id,
+            "step": self.step_name,
+            "time": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        }
+        for model in results.values():
+            model.metadata.history.append(history)
 
         return results
 
     def process(self,  *args: Any, **kwargs: Any):
         """ Process methods are written in the step subclasses. """
         raise NotImplementedError(f"{self.step_name} has no process method. "
-                                  f"This may not be a valid step. ")
+                                  f"This may not be a valid processing step. ")
 
+    def update_metadata(self, outputs, inputs, params):
+        """ Written by step subclasses that say what metadata needs updating. """
+        pass
 
     @classmethod
     def describe(cls) -> str:

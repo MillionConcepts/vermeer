@@ -122,7 +122,7 @@ def run_pipeline(pipeline_config: PipelineConfig, verbose: bool):
                     datetime.now(timezone.utc).isoformat(timespec="microseconds"))
                 step.run_log["status"] = "STARTED"
 
-                run_step(step, data)
+                run_step(step, data, pipeline_config.metadata_map)
 
                 step.run_log["status"] = "COMPLETED"
 
@@ -162,17 +162,19 @@ def run_pipeline(pipeline_config: PipelineConfig, verbose: bool):
     return failed_steps
 
 
-def run_step(step: Step, data: dict):
+def run_step(step: Step, data: dict, metadata_map: dict):
     """
     Load or find a steps inputs, run it via the Step run method, and keep
     or write outputs as appropriate. Params that are metadata refs get
-    loaded in Step run.
+    loaded in Step run. Inputs are read with the metadata map, so steps can
+    get and set their metadata by vermeer name.
     """
     # load inputs by looking at each DataRef associated with the given step
     step_inputs = {}
     for input_name, (input_ref, ext) in step.input_refs.items():
         if (input_ref, ext) not in data:
-            data[(input_ref, ext)] = DataModel.read(input_ref.path, ext)
+            data[(input_ref, ext)] = DataModel.read(input_ref.path, ext,
+                                                    metadata_map)
         step_inputs[input_name] = data[(input_ref, ext)]
 
     step_outputs = step.run(**step_inputs)

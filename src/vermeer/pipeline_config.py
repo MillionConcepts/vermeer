@@ -3,12 +3,13 @@ import yaml
 import re
 from datetime import datetime
 
-from . import __version__, SCHEMA_DIR, HARDWARE_DIR
+from . import __version__, SCHEMA_DIR, HARDWARE_DIR, METADATA_DIR
 from .errors import ConfigError
 from .step import Step
 from .step_args import Param, MetadataRef
 from .data_ref import DataRef
 from .data_model import TableModel
+from .metadata import check_metadata_map
 
 # WORDS FROM THE CONFIG FILE WE USE FOR STRUCTURING THE CONFIG FILE SCHEMA
 # AND ALSO THE PROBLEMS REPORT
@@ -22,6 +23,7 @@ CALIBRATION_DIRECTORY = "calibration_directory"
 DEFAULT_INPUT_DIRECTORY = "default_input_directory"
 DEFAULT_OUTPUT_DIRECTORY = "default_output_directory"
 HARDWARE_ID = "hardware_id"
+METADATA_ID = "metadata_id"
 OPTIMIZE_MEMORY = "optimize_memory"
 OUTPUT_PREFIX = "output_prefix"
 STEP_ID = "step_id"
@@ -36,6 +38,7 @@ RUN_ID_FORMAT = "%Y%m%dT%H%M%SZ"
 RUN_DIRECTORY_NAME = "r{run_ID}"
 SCHEMA_FILENAME = "config_schema_{schema_version}.yml"
 HARDWARE_FILENAME = "{hardware_id}.yml"
+METADATA_FILENAME = "{metadata_id}.yml"
 DEFAULT_STEP_ID_PREFIX = "step_"
 OBSERVATION_ID = "observation_id"
 
@@ -65,6 +68,7 @@ class PipelineConfig:
         hardware: Dict of info in a hardware file corresponding to the
             hardware_id in the config file. Empty {} if none / invalid
              hardware_id given.
+        metadata_map: For mapping metadata values to label and header keywords.
     """
     def __init__(self, config_file):
 
@@ -139,6 +143,11 @@ class PipelineConfig:
 
         # load hardware if a hardware ID is given, otherwise hardware = {}
         self.hardware = self.get_hardware(getattr(self, HARDWARE_ID, None))
+
+        # load the metadata map if available, otherwise metadata_map = {}
+        self.metadata_map = self.get_metadata_map(
+            getattr(self, METADATA_ID, None)
+        )
 
         # load steps, add each unique input and output file to the manifest
         self.manifest = {}
@@ -248,6 +257,39 @@ class PipelineConfig:
                         f" no hardware file."
             )
             return {}
+
+    def get_metadata_map(self, metadata_id: str | None) -> dict:
+        """
+        Load the metadata map as dict from YAML. Used for mapping vermeer
+        metadata keyword used in each step's update_metadata method that
+        maps to label and FITS HDR keywords.
+        """
+        if metadata_id is None:
+            # you can run a pipeline without a metadata map, but steps can't
+            # get or set metadata then
+            return {}
+        metadata_map_path = METADATA_DIR / METADATA_FILENAME.format(
+            metadata_id=metadata_id
+        )
+        if not metadata_map_path.is_file():
+            self.add_problem(
+                METADATA_ID,
+                problem=f"Metadata map {metadata_id} is not a valid "
+                        f"metadata map file ({metadata_map_path}) in "
+                        f"{METADATA_DIR}."
+            )
+            return {}
+        try:
+            metadata_map = read_yaml(metadata_map_path)
+        except ConfigError as e:
+            self.add_problem(
+                METADATA_ID,
+                problem=f"Metadata map file can't be read correctly: {e}."
+            )
+            return {}
+        for problem in check_metadata_map(metadata_map):
+            self.add_problem(METADATA_ID, problem=problem)
+        return metadata_map
 
     def check_hardware(
             self,

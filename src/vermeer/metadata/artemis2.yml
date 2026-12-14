@@ -1,0 +1,14 @@
+# mapping vermeer words for metadata changes to FITS header words and PDS label words used by Artemis 2
+
+units:
+  type: str
+  fits: BUNIT
+  pds: Element_Array/unit
+exposure_time:
+  type: float
+  fits: EXPTIME
+  pds: img:exposure_duration
+observation_time:
+  type: str
+  fits: DATE-OBS
+  pds: start_date_time

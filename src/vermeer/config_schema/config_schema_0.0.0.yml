@@ -1,4 +1,3 @@
-
 # Pins the version of the software to be run. If the
 # framework / pipeline software version does not match
 # value, the pipeline will not run.
@@ -17,6 +16,12 @@ schema_version:
 # If one isn't provided, hardware defaults / params can't be
 # used.
 hardware_id:
+  type: str
+  required: False
+
+# string to identify metadata file, which would be
+# {metadata_id}.yml in the metadata folder
+metadata_id:
   type: str
   required: False
 

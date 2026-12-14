@@ -24,4 +24,5 @@ where = ["src"]
 # we have to say to keep the yml files. one argument for moving
 # hardware out of /src
 [tool.setuptools.package-data]
-vermeer = ["config_schema/*.yml", "hardware/*.yml"]
+vermeer = ["config_schema/*.yml", "hardware/*.yml", "metadata/*.yml","config_schema/*.yaml",
+"hardware/*.yaml", "metadata/*.yaml"]

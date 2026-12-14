@@ -14,8 +14,8 @@ class ExposureTime(Step):
         - image: Image data to correct, an ImageModel.
 
     Outputs:
-        - image: Image data in counts per unit of time (probably seconds),
-        inherits metadata from input image.
+        - image: Image data in counts per unit of time, inherits metadata from
+            input image. Unit becomes input unit / s.
 
     Example step in a config file:
         - id: convert_to_cps
@@ -35,8 +35,14 @@ class ExposureTime(Step):
     }
     inputs = {'image': Input(ImageModel)}
     outputs = {'image': ImageModel}
+    inherit = {'image': 'image'}
 
     def process(self, image: ImageModel, exptime: float):
         data = image.data / exptime
-        return {'image': ImageModel(data, image.metadata)}
+        return {'image': ImageModel(data)}
 
+    def update_metadata(self, outputs, inputs, params):
+        units = outputs['image'].get('units', required=False)
+        if units is not None:
+            outputs['image'].set('units', f"{units}/s")
+        outputs['image'].set('exposure_time', params['exptime'])

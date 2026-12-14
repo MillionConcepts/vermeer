@@ -16,7 +16,7 @@ class FlatField(Step):
         - image: ImageModel, inherits metadata from input image.
 
     Example step in a config file:
-        - id: labflat
+        - step_id: labflat
           step: flat_field
           inputs:
             image: data.fits
@@ -37,8 +37,6 @@ class FlatField(Step):
     }
     outputs = {'image': ImageModel}
     inherit = {'image':'image'}
-    # for tracking metadata inheritance. below we are NOT using it to assign
-    # metadata, so this methodology needs work.
 
     def process(self, image: ImageModel, flat: ImageModel, flat_op: str):
         if flat_op == 'multiply':
@@ -46,3 +44,8 @@ class FlatField(Step):
         else:
             data = image.data / flat.data
         return {'image': ImageModel(data, image.metadata)}
+
+    def update_metadata(self, outputs, inputs, params):
+        exptime = outputs['image'].get('exposure_time', required=False)
+        if exptime is not None:
+            outputs['image'].set('exposure_time', exptime)

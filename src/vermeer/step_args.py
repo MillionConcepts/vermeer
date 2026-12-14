@@ -5,6 +5,7 @@
 # class? They both have required, hardware_default, etc
 
 from .data_model import DataModel
+from .errors import MetadataError
 
 class Param:
     """
@@ -74,13 +75,15 @@ class MetadataRef:
     the given step.
 
     These are written in the input config file like:
-    {input: image, key: EXPTIME} where EXPTIME is in the metadata.
+    {input: image, key: exposure_time} where exposure_time is a vermeer name
+    in the metadata map.
     While loading params from the config file, properly formatted metadata
     dicts are kept in step's params as MetadataRefs.
 
     Attributes:
         input_name: Name of input the metadata derives from.
-        key: Key in the metadata we want.
+        key: Vermeer name of the metadata value we want, from the metadata
+            map.
         value: When the value for the Param is read in from input name + key
             at run time, we set the value. This is for reporting back what
             value was used.
@@ -92,13 +95,16 @@ class MetadataRef:
 
     def retrieve_metadata_val(self, input_data_model: DataModel, param: Param):
         """
-        Get the metadata value from the input DataModel's metadata and check
+        Get the metadata value from the input DataModel's Metadata and check
         against the Param definition.
+
+        Finds the metadata val by vermeer name match in the metadata map,
+        and raises a MetadataError if it's not in the map / not in the metadata
         """
-        value = input_data_model.get_value(self.key)
-        if value is None:
-            return None, (f"{self.key} is not in the metadata of "
-                          f"{self.input_name} DataModel.")
+        try:
+            value = input_data_model.metadata.get(self.key)
+        except MetadataError as e:
+            return None, str(e)
         # could be a string when it should be a float, etc.
         try:
             value = param.dtype(value)
