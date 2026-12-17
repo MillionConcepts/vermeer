@@ -7,11 +7,11 @@ class FlatField(Step):
     Flat field an image using a pre-existing flat field.
 
     params:
-        -flat_op: How we apply the flat. Takes two options, 'multiply' or
+        - flat_op: How we apply the flat. Takes two options, 'multiply' or
         'divide'. Defaults to value of 'flat_op' in hardware.
     inputs:
-        -image: ImageModel. Must be the same shape / size as flat field.
-        -flat: ImageModel, defaults to value of 'flat_field' in hardware.
+        - image: ImageModel. Must be the same shape / size as flat field.
+        - flat: ImageModel, defaults to value of 'flat_field' in hardware.
     outputs:
         - image: ImageModel, inherits metadata from input image.
 
@@ -26,10 +26,11 @@ class FlatField(Step):
     hardware_default values.
     """
     params = {
-        'flat_op': Param(dtype= str,
-                        options=('multiply', 'divide'),
-                        hardware_default ='flat_op'
-                         ),
+        'flat_op': Param(
+            dtype= str,
+            options=('multiply', 'divide'),
+            hardware_default ='flat_op'
+        ),
     }
     inputs = {
         'image': Input(ImageModel),

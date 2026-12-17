@@ -15,6 +15,8 @@ class Step:
             file.
         params: Dict of Param objects. All parameters for running the step.
         input_refs: Input files to run the step.
+        any_inputs: For when an unspecified number of input files can be given
+            to a step. A step cannot take both fixed inputs and any_inputs.
         output_refs: Output files.
         inherit: What outputs inherit metadata from what inputs.
     """
@@ -24,6 +26,7 @@ class Step:
 
     params = {}
     inputs = {}
+    any_inputs = None
     outputs = {}
     inherit = {}
     hardware_inputs = {}
@@ -34,11 +37,13 @@ class Step:
             param_vals,
             input_refs=None,
             output_refs=None,
+            run_directory=None,
     ):
         self.step_id = step_id
         self.param_vals = param_vals
         self.input_refs = input_refs or {}    # dicts of DataRef objects
         self.output_refs = output_refs or {}  # dicts of DataRef objects
+        self.run_directory = run_directory
 
         # for tracking run info when pipeline_config runs
         self.run_log = {
@@ -126,6 +131,9 @@ class Step:
 
         # describe inputs
         description.append("\nInputs:")
+        if cls.any_inputs is not None:
+            description.append(f"  any names: {cls.any_inputs.model_type.__name__}, "
+                         f"one or more")
         for name, step_input in cls.inputs.items():
             required = "required" if step_input.required else "optional"
             description.append(

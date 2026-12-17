@@ -450,6 +450,7 @@ class PipelineConfig:
             params,
             inputs,
             outputs,
+            self.run_directory,
         ))
 
     def get_inputs(
@@ -463,16 +464,35 @@ class PipelineConfig:
         if required parameters are not filled in. Inputs must already exist,
         or **will** exist by the time the step runs.
         """
+        if step_class.any_inputs is not None:
+            # if the step takes any number of inputs, all names are acceptable
+            possible_inputs = {}
+            for key in config_inputs:
+                if key in step_class.params or key == "self":
+                    self.add_problem(
+                        "calibration_steps", step_id, "inputs", key,
+                        problem="Input names can't be the same as a param "
+                                "name or called 'self'."
+                    )
+                possible_inputs[key] = step_class.any_inputs
+            if not config_inputs:
+                self.add_problem(
+                    "calibration_steps", step_id, "inputs",
+                    problem=f"{step_class.step_name} needs at least one input."
+                )
+        else:
+            possible_inputs = step_class.inputs
+
         # check config keys are in step class definition of inputs
         for key in config_inputs:
-            if key not in step_class.inputs:
+            if key not in possible_inputs:
                 self.add_problem(
                     CALIBRATION_STEPS, step_id, INPUTS, key,
                     problem=f"{key} is not a valid input key for "
                             f"{step_class.step_name}."
                 )
         cleaned_inputs = {}
-        for key, step_input in step_class.inputs.items():
+        for key, step_input in possible_inputs.items():
             if key in config_inputs:
                 input_file = config_inputs[key]
             elif not step_input.required:

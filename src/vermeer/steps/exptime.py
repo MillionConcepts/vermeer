@@ -7,13 +7,13 @@ class ExposureTime(Step):
     Divide data by the exposure time.
     Really, you could use this to divide data by any scalar value.
 
-    Params:
+    params:
         - exptime: Exposure time.
 
-    Inputs:
+    inputs:
         - image: Image data to correct, an ImageModel.
 
-    Outputs:
+    outputs:
         - image: Image data in counts per unit of time, inherits metadata from
             input image. Unit becomes input unit / s.
 
@@ -28,10 +28,10 @@ class ExposureTime(Step):
     the exposure time.
     """
     params = {
-        'exptime': Param(dtype=float,
-                         constraints=((lambda x: x > 0, "greater than zero"),
-                        )
-                         ),
+        'exptime': Param(
+            dtype=float,
+            constraints=((lambda x: x > 0, "greater than zero"),)
+        ),
     }
     inputs = {'image': Input(ImageModel)}
     outputs = {'image': ImageModel}

@@ -69,7 +69,8 @@ class Metadata:
         label = None
         label_namespaces = None
         #TODO: this is optimized for PDS4 labels right now. it won't work for
-        # PDS3 labels which are not XML.
+        # PDS3 labels which are not XML. Can't use PDR metadata object bc no
+        # deep copy
         if pdr_object.metadata.standard == "PDS4":
             # it's possible an input filename is actually the label path,
             # which would work for PDR, so we have to check if it is the label
