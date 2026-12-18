@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from .pipeline_config import PipelineConfig
 from .errors import ConfigError
 from .step import Step
-from .data_model import DataModel
+from .browse import write_browse
 
 def execute_pipeline(
     run_type: Literal["validate", "run"],
@@ -76,9 +76,10 @@ def execute_pipeline(
             # were previously only pointers in the validated config.
             if verbose:
                 print(f"Writing the config, as it ran, to {ran_config_path}.")
-            ran_config_path.write_text(pipeline_config.make_config_report(),
-                                       encoding="utf-8",
-                                       )
+            ran_config_path.write_text(
+                pipeline_config.make_config_report(),
+                encoding="utf-8",
+            )
     return 0
 
 
@@ -122,7 +123,8 @@ def run_pipeline(pipeline_config: PipelineConfig, verbose: bool):
                     datetime.now(timezone.utc).isoformat(timespec="microseconds"))
                 step.run_log["status"] = "STARTED"
 
-                run_step(step, data, pipeline_config.metadata_map)
+                run_step(step, data, pipeline_config.metadata_map,
+                         pipeline_config.browse)
 
                 step.run_log["status"] = "COMPLETED"
 
@@ -162,27 +164,34 @@ def run_pipeline(pipeline_config: PipelineConfig, verbose: bool):
     return failed_steps
 
 
-def run_step(step: Step, data: dict, metadata_map: dict):
+def run_step(step: Step, data: dict, metadata_map: dict, browse: dict):
     """
     Load or find a steps inputs, run it via the Step run method, and keep
     or write outputs as appropriate. Params that are metadata refs get
     loaded in Step run. Inputs are read with the metadata map, so steps can
-    get and set their metadata by vermeer name.
+    get and set their metadata by vermeer name. Outputs marked for browse
+    also get a browse image, made with the config's browse settings.
     """
     # load inputs by looking at each DataRef associated with the given step
     step_inputs = {}
     for input_name, (input_ref, ext) in step.input_refs.items():
         if (input_ref, ext) not in data:
-            data[(input_ref, ext)] = DataModel.read(input_ref.path, ext,
-                                                    metadata_map)
+            # read each input as the DataModel type the step expects
+            model_type = step.inputs[input_name].model_type
+            data[(input_ref, ext)] = model_type.read(input_ref.path, ext,
+                                                     metadata_map)
         step_inputs[input_name] = data[(input_ref, ext)]
 
     step_outputs = step.run(**step_inputs)
 
     for output_name, output_data in step_outputs.items():
         output_ref = step.output_refs[output_name]
+        # write output data
         if output_ref.write:
             output_data.write(output_ref.path)
+        # write any browse outputs
+        if output_ref.browse is not None:
+            write_browse(output_data, output_ref.browse, **browse)
         # keep in data until we evaluate if we need it later
         data[(output_ref, None)] = output_data
 

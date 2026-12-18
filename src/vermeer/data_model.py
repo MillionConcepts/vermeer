@@ -115,6 +115,8 @@ def find_extension(pdr_object, extension=None):
 
 class ImageModel(DataModel):
     """ For images/arrays -> FITs files."""
+    # default suffix for output files of this model
+    suffix = ".fits"
 
     def write(self, filepath):
         """ Write images to FITs files, with a header made from the metadata."""
@@ -123,21 +125,14 @@ class ImageModel(DataModel):
         # (which, ideally, should never happen at this point)
         hdu.writeto(filepath)
 
-    # @classmethod
-    # def read_nz9format(cls, filepath):
-    #     """
-    #     Special function for reading in a Nikon Z9 data format not readable
-    #     by PDR.
-    #     """
-    #     data = np.ndarray
-    #     metadata = {}
-    #     return cls(data, metadata=metadata)
 
 class TableModel(DataModel):
     """
     For reading tables and writing to parquet files. In the pipeline itself,
     all tables will be pandas DataFrames.
     """
+    # default suffix for output files of this model
+    suffix = ".parquet"
 
     def write(self, filepath):
         """ Write table to parquet file."""
@@ -170,3 +165,43 @@ class TableModel(DataModel):
         # so it starts empty. steps can still add to it.
         metadata = Metadata(metadata_map=metadata_map, metadata_path=filepath)
         return cls(data, metadata=metadata)
+
+
+class TextModel(DataModel):
+    """
+    For reading / writing text files where the data is a single string. No
+    metadata can be written from a TextModel because .txt files don't carry
+    metadata.
+    """
+    suffix = ".txt"
+
+    def write(self, filepath):
+        with open(filepath, "x", encoding="utf-8") as f:
+            f.write(self.data)
+
+    @classmethod
+    def read(cls, filepath, extension=None, metadata_map=None):
+        with open(filepath, encoding="utf-8") as f:
+            data = f.read()
+        metadata = Metadata(metadata_map=metadata_map, metadata_path=filepath)
+        return cls(data, metadata=metadata)
+
+
+class RawFile(DataModel):
+    """
+    For passing unopened data to a step. Most useful for specialized
+    decompression modules etc.
+    """
+
+    def __init__(self, path, metadata=None, extension=None):
+        super().__init__(None, metadata, extension)
+        self.path = Path(path)
+
+    @classmethod
+    def read(cls, filepath, extension=None, metadata_map=None):
+        """
+        Doesn't actually open the file, just keeps its path and the metadata
+        map.
+        """
+        metadata = Metadata(metadata_map=metadata_map, metadata_path=filepath)
+        return cls(filepath, metadata, extension)

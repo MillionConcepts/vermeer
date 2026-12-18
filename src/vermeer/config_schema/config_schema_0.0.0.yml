@@ -67,6 +67,13 @@ observation_id:
   type: str
   required: false
 
+# if outputting browse images, set browse settings
+# like max_size, percentiles for cropping etc.
+# will apply to all output browse images.
+browse:
+  type: dict
+  required: False
+
 # An ordered list of calibration processing steps to run.
 # We could list them a different way (eg [x, y, z])
 calibration_steps:
@@ -89,5 +96,8 @@ calibration_steps:
       type: dict
       required: False
     retain:
+      type: dict
+      required: False
+    browse:
       type: dict
       required: False

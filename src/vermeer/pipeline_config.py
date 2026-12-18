@@ -8,8 +8,9 @@ from .errors import ConfigError
 from .step import Step
 from .step_args import Param, MetadataRef
 from .data_ref import DataRef
-from .data_model import TableModel
+from .data_model import ImageModel
 from .metadata import check_metadata_map
+from .browse import BROWSE_PARAMS
 
 # WORDS FROM THE CONFIG FILE WE USE FOR STRUCTURING THE CONFIG FILE SCHEMA
 # AND ALSO THE PROBLEMS REPORT
@@ -32,6 +33,9 @@ INPUTS = "inputs"
 OUTPUTS = "outputs"
 RETAIN = "retain"
 PARAMS = "params"
+BROWSE = "browse"
+RUN_ID = "run_ID"
+RUN_LOG = "run_log"
 
 # file / folder names
 RUN_ID_FORMAT = "%Y%m%dT%H%M%SZ"
@@ -69,6 +73,7 @@ class PipelineConfig:
             hardware_id in the config file. Empty {} if none / invalid
              hardware_id given.
         metadata_map: For mapping metadata values to label and header keywords.
+        browse: Checked browse image settings, config's browse section.
     """
     def __init__(self, config_file):
 
@@ -103,6 +108,9 @@ class PipelineConfig:
         # we do not add attributes to the PipelineConfig object that are not
         # defined in the given config schema.
         for key in config:
+            if key == RUN_ID:
+                # if reading in an old config file, we want a new run id
+                continue
             if key not in self.schema:
                 self.add_problem(key,
                                  problem=f"{key} not defined in the given "
@@ -148,6 +156,10 @@ class PipelineConfig:
         self.metadata_map = self.get_metadata_map(
             getattr(self, METADATA_ID, None)
         )
+
+        # check browse image settings and fill in defaults,
+        # otherwise browse = None. In that case, you can't write browse images.
+        self.browse = self.get_browse(getattr(self, BROWSE, None))
 
         # load steps, add each unique input and output file to the manifest
         self.manifest = {}
@@ -291,6 +303,44 @@ class PipelineConfig:
             self.add_problem(METADATA_ID, problem=problem)
         return metadata_map
 
+    def get_browse(self, config_browse: dict | None) -> dict | None:
+        """
+        Check the config's browse settings against BROWSE_PARAMS and fill in
+        defaults. Currently, you can't write browse images without filling out the
+        browse section.
+
+        Modeled after get_params.
+        """
+        if config_browse is None:
+            return None
+        for key in config_browse:
+            if key not in BROWSE_PARAMS:
+                self.add_problem(BROWSE, key,
+                                 problem="Not a valid browse setting.")
+        browse = {}
+        for key, param in BROWSE_PARAMS.items():
+            if key in config_browse:
+                value = config_browse[key]
+            elif not param.required:
+                continue
+            elif param.param_default is not None:
+                value = param.param_default
+            else:
+                self.add_problem(BROWSE, key,
+                                 problem="Required browse setting, and there's"
+                                         " no default to use.")
+                continue
+            value, problem = param.check(value)
+            if problem:
+                self.add_problem(BROWSE, key, problem=problem)
+                continue
+            browse[key] = value
+        if ("low_percentile" in browse and "high_percentile" in browse
+                and browse["low_percentile"] >= browse["high_percentile"]):
+            self.add_problem(BROWSE, "low_percentile",
+                             problem="Must be less than high_percentile.")
+        return browse
+
     def check_hardware(
             self,
             value,
@@ -400,6 +450,9 @@ class PipelineConfig:
                             f"was renamed to {step_id}."
                 )
         for key in step.keys():
+            if key == RUN_LOG:
+                # this would be in an earlier run output, we don't care about it now
+                continue
             if key not in self.schema[CALIBRATION_STEPS][STEP_REQUIREMENTS]:
                 self.add_problem(CALIBRATION_STEPS, step_id, key,
                                  problem=f"{key} is not a valid input for a "
@@ -435,6 +488,7 @@ class PipelineConfig:
             step_class,
             step.get(OUTPUTS) or {},
             step.get(RETAIN) or {},
+            step.get(BROWSE) or {},
             step_id,
         )
         params = self.get_params(
@@ -450,7 +504,6 @@ class PipelineConfig:
             params,
             inputs,
             outputs,
-            self.run_directory,
         ))
 
     def get_inputs(
@@ -464,35 +517,16 @@ class PipelineConfig:
         if required parameters are not filled in. Inputs must already exist,
         or **will** exist by the time the step runs.
         """
-        if step_class.any_inputs is not None:
-            # if the step takes any number of inputs, all names are acceptable
-            possible_inputs = {}
-            for key in config_inputs:
-                if key in step_class.params or key == "self":
-                    self.add_problem(
-                        "calibration_steps", step_id, "inputs", key,
-                        problem="Input names can't be the same as a param "
-                                "name or called 'self'."
-                    )
-                possible_inputs[key] = step_class.any_inputs
-            if not config_inputs:
-                self.add_problem(
-                    "calibration_steps", step_id, "inputs",
-                    problem=f"{step_class.step_name} needs at least one input."
-                )
-        else:
-            possible_inputs = step_class.inputs
-
         # check config keys are in step class definition of inputs
         for key in config_inputs:
-            if key not in possible_inputs:
+            if key not in step_class.inputs:
                 self.add_problem(
                     CALIBRATION_STEPS, step_id, INPUTS, key,
                     problem=f"{key} is not a valid input key for "
                             f"{step_class.step_name}."
                 )
         cleaned_inputs = {}
-        for key, step_input in possible_inputs.items():
+        for key, step_input in step_class.inputs.items():
             if key in config_inputs:
                 input_file = config_inputs[key]
             elif not step_input.required:
@@ -536,13 +570,15 @@ class PipelineConfig:
             step_class: Step,
             config_outputs: dict,
             config_retain: dict,
+            config_browse: dict,
             step_id: str,
     ):
         """
         Check outputs in config against step class output definitions, use
         default filepaths if required parameters are not filled in. Output
         files may or may not be written, they also may or may not be kept in
-        memory.
+        memory. Image outputs can also get a browse image, written next to
+        the output with the browse file format as its suffix.
         """
         # check config keys are in step class definition of outputs
         for key in config_outputs:
@@ -564,6 +600,30 @@ class PipelineConfig:
                 self.add_problem(
                     CALIBRATION_STEPS, step_id, RETAIN, key,
                     problem="Retain policy must be 'true' or 'false'."
+                )
+        # check outputs against what is planned for browse images
+        for key in config_browse:
+            if key not in step_class.outputs:
+                self.add_problem(
+                    CALIBRATION_STEPS, step_id, BROWSE, key,
+                    problem=f"Not a valid output of {step_class.step_name}, "
+                            f"can't browse."
+                )
+            elif not issubclass(step_class.outputs[key], ImageModel):
+                self.add_problem(
+                    CALIBRATION_STEPS, step_id, BROWSE, key,
+                    problem="Browse images can only be made of image outputs."
+                )
+            if not isinstance(config_browse.get(key), bool):
+                self.add_problem(
+                    CALIBRATION_STEPS, step_id, BROWSE, key,
+                    problem="Browse must be 'true' or 'false'."
+                )
+            elif config_browse[key] and self.browse is None:
+                self.add_problem(
+                    CALIBRATION_STEPS, step_id, BROWSE, key,
+                    problem=f"No top-level {BROWSE} settings to make the "
+                            f"browse image with."
                 )
         # load configured or raise problem if outputs aren't present
         cleaned_outputs = {}
@@ -599,10 +659,18 @@ class PipelineConfig:
                     )
                 # don't make a new data ref for a preexisting one
                 continue
+            # browse image path, if this output gets one
+            browse_path = None
+            if (config_browse.get(key) is True and self.browse
+                    and "file_format" in self.browse):
+                browse_path = path.with_suffix(
+                    "." + self.browse["file_format"]
+                )
             ref = DataRef(path,
                           made_by=step_id,
                           retain=config_retain.get(key, False),
-                          data_model=step_class.outputs[key]
+                          data_model=step_class.outputs[key],
+                          browse=browse_path,
                           )
             self.manifest[path] = ref
             cleaned_outputs[key] = ref
@@ -766,15 +834,11 @@ class PipelineConfig:
         """
         Default output paths are a combo of the step and output key defined
         by step class. Use output prefix at beginning if defined in config
-        file. Suffix determined by output model_type for the step.
+        file. Suffix is the output model_type's suffix (.fits for images etc).
         """
         prefix = getattr(self, OUTPUT_PREFIX, None)
-        if model_type is TableModel:
-            filename = f"{prefix}_{step_id}_{key}.parquet" if prefix else \
-                f"{step_id}_{key}.parquet"
-        else:
-            filename = f"{prefix}_{step_id}_{key}.fits" if prefix else \
-                f"{step_id}_{key}.fits"
+        filename = f"{prefix}_{step_id}_{key}{model_type.suffix}" if prefix \
+            else f"{step_id}_{key}{model_type.suffix}"
         return (self.run_directory / filename).resolve()
 
     def check_config_value(self, key, schema_rule, config):
@@ -880,54 +944,79 @@ class PipelineConfig:
         schema, and return so it can be written to YAML. Useful for viewing
         full paths, default names of files, what default params have evaluated
         to etc.
+
+        The report can be run again as a config file.
         """
         config_report = {}
 
-        for key in self.schema:
-            if key != "calibration_steps" and hasattr(self, key):
-                config_report[key] = str(getattr(self, key))
+        config_report[RUN_ID] = self.run_ID
 
-        config_report["calibration_steps"] = []
+        for key in self.schema:
+            if key == CALIBRATION_STEPS:
+                continue
+            value = getattr(self, key, None)
+            if value is None:
+                # optional and not given, so leave it out like the config did
+                continue
+            if isinstance(value, Path):
+                value = str(value.resolve())
+            config_report[key] = value
+
+        config_report[CALIBRATION_STEPS] = []
         for step in self.steps:
             inputs = {}
             for name, (ref, extension) in step.input_refs.items():
-                path = str(ref.path)
+                path = self.report_path(ref.path)
                 inputs[name] = path if extension is None else \
                     f"{path}[{extension}]"
             step_report = {
-                "id": step.step_id,
-                "step": step.step_name,
-                "params": {name: param_to_str(value)
-                           for name, value in step.param_vals.items()},
-                "inputs": inputs,
-                "outputs": {name: str(ref.path)
-                            for name, ref in step.output_refs.items()},
-                "retain": {name: str(ref.retain)
-                           for name, ref in step.output_refs.items()},
+                STEP_ID: step.step_id,
+                STEP: step.step_name,
+                PARAMS: {name: param_for_report(value)
+                         for name, value in step.param_vals.items()},
+                INPUTS: inputs,
+                OUTPUTS: {name: self.report_path(ref.path)
+                          for name, ref in step.output_refs.items()},
+                RETAIN: {name: ref.retain
+                         for name, ref in step.output_refs.items()},
+                BROWSE: {name: True
+                         for name, ref in step.output_refs.items()
+                         if ref.browse is not None},
             }
             # include step run info if applicable. include STARTED and
             # COMPLETED
             if step.run_log["status"] != "NOT_RUN":
-                step_report["run_log"] = step.run_log
-            config_report["calibration_steps"].append(step_report)
+                step_report[RUN_LOG] = step.run_log
+            config_report[CALIBRATION_STEPS].append(step_report)
 
         return yaml.safe_dump(config_report, sort_keys=False)
 
+    def report_path(self, path):
+        """
+        Path to write in the config report: outputs and inputs that were previous
+        outputs are stripped to just the filename so the config output could be run
+        again.
+        """
+        run_directory = self.run_directory.resolve()
+        if path.is_relative_to(run_directory):
+            return str(path.relative_to(run_directory))
+        return str(path)
 
-def param_to_str(value):
+
+def param_for_report(value):
     """
-    Param can be a value or a MetadataRef. Make either a string for YAML
-    outputs.
+    Param can be a value or a MetadataRef. Return the value as it is for
+    YAML outputs, so it keeps its type.
     """
     if isinstance(value, MetadataRef):
         if value.value is not None:
             # if the value has been evaluated during the run, use actual value
-            return str(value.value)
+            return value.value
         # otherwise indicate where we plan to look for the value with the
         # input / key pair
         return {"input": value.input_name, "key": value.key}
     else:
-        return str(value)
+        return value
 
 
 def read_yaml(yaml_path):

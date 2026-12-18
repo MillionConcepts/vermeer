@@ -1,31 +1,20 @@
 import numpy as np
 from PIL import Image
+from pathlib import Path
 
-from ..step import Step
-from ..step_args import Param, Input
-from ..data_model import ImageModel
-from ..errors import PipelineError
+from .step_args import Param
+from .errors import PipelineError
+from .data_model import ImageModel
 
-BROWSE_FORMATS = {"png": "PNG", "tiff": "TIFF"}
+PILLOW_FORMATS = {"png": "PNG", "tiff": "TIFF"}
 
-class BrowseImage(Step):
-    """
-    Write any number of input ImageModels to browse images in the output
-    directory. Applies a linear stretch and percentile clip.
-
-    params:
-        - file_format: If you want a PNG or TIFF.
-        - dpi: Image resolution requirement
-        - low_percentile: Minimum percentile value to use for clipping.
-        - high_percentile: Maximum percentile value to use for clipping.
-        - resample: What method to use for resampling when max_size is set.
-        - max_size: Max dimension for output image.
-    inputs:
-        - ImageModel(s)
-    outputs:
-        - image: ImageModel(s)
-    """
-    params = {
+#TODO: we could make Browse it's own class, which would make a little more
+# sense possible because of our list of Params, which is similar to the
+# way each Step is formatted (although Browse wouldn't be a step).
+# We COULD go back to having browse be a step itself, but then it seems
+# annoying to write browse as an explicit step every time you want a browse
+# image.
+BROWSE_PARAMS = {
         "file_format": Param(
             dtype=str,
             options=("png", "tiff"),
@@ -57,27 +46,30 @@ class BrowseImage(Step):
         ),
     }
 
-    any_inputs = Input(ImageModel)
-    outputs = {}
 
-    def process(self, file_format: str, dpi: int, low_percentile: float,
-                high_percentile: float, resample: str,
-                max_size: int | None = None, **images
-                ):
-        for name, image in images.items():
-            data = shape_output(image.data, name)
-            data = stretch(data, low_percentile, high_percentile)
-            browse = Image.fromarray(data)
-            if max_size is not None:
-                browse.thumbnail((max_size, max_size),
-                                 Image.Resampling[resample.upper()])
-            path = self.run_directory / f"{self.step_id}_{name}.{file_format}"
-            browse.save(path, format=BROWSE_FORMATS[file_format],
-                        dpi=(dpi, dpi))
-        return {}
+def write_browse(
+        model: ImageModel,
+        path: Path,
+        file_format: str,
+        dpi: int,
+        low_percentile: float,
+        high_percentile: float,
+        resample: str,
+        max_size: int | None = None,
+        ):
+    """
+    Write browse images for a given input ImageModel, using the params
+    laid out in the browse section of the config file.
+    """
+    data = shape_output(model.data, path)
+    data = stretch(data, low_percentile, high_percentile)
+    browse = Image.fromarray(data)
+    if max_size is not None:
+        browse.thumbnail((max_size, max_size),
+                         Image.Resampling[resample.upper()])
+    browse.save(path, format=PILLOW_FORMATS[file_format], dpi=(dpi, dpi))
 
-
-def shape_output(data, name):
+def shape_output(data, path):
     """
     Deal with 2 or 3 (color channels) dim images.
     """
@@ -89,7 +81,7 @@ def shape_output(data, name):
     if data.ndim == 3 and data.shape[0] == 3:
         return np.moveaxis(data, 0, -1)
     raise PipelineError(
-        f"Input '{name}' has shape {data.shape}. Browse images need to be a 2D"
+        f"Input '{path}' has shape {data.shape}. Browse images need to be a 2D"
         f" image or have 3 color channels."
     )
 

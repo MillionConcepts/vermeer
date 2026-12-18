@@ -26,6 +26,7 @@ class DataRef:
             made_by=None,
             prev_steps=None,
             data_model=None,
+            browse = None,
     ):
             self.path = Path(path)
             self.write = write
@@ -34,6 +35,7 @@ class DataRef:
             self.made_by = made_by
             self.prev_steps = prev_steps or [] # not set or read rn
             self.data_model = data_model
+            self.browse = browse
 
     @property
     def last_used_by(self):
