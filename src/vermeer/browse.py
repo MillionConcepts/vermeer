@@ -9,7 +9,7 @@ from .data_model import ImageModel
 PILLOW_FORMATS = {"png": "PNG", "tiff": "TIFF"}
 
 #TODO: we could make Browse it's own class, which would make a little more
-# sense possible because of our list of Params, which is similar to the
+# sense because of our list of Params, which is similar to the
 # way each Step is formatted (although Browse wouldn't be a step).
 # We COULD go back to having browse be a step itself, but then it seems
 # annoying to write browse as an explicit step every time you want a browse
@@ -69,14 +69,13 @@ def write_browse(
                          Image.Resampling[resample.upper()])
     browse.save(path, format=PILLOW_FORMATS[file_format], dpi=(dpi, dpi))
 
+
 def shape_output(data, path):
     """
     Deal with 2 or 3 (color channels) dim images.
     """
     data = np.asarray(data, dtype=float)
     if data.ndim == 2:
-        return data
-    if data.ndim == 3 and data.shape[2] == 3:
         return data
     if data.ndim == 3 and data.shape[0] == 3:
         return np.moveaxis(data, 0, -1)

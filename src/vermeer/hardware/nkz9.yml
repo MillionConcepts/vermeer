@@ -8,5 +8,5 @@ flat_field: "nkz9_flatfield.fits"
 
 flat_op: "multiply"
 
-
+bias_level: 2
 

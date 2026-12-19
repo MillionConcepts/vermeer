@@ -114,7 +114,12 @@ def find_extension(pdr_object, extension=None):
     return None
 
 class ImageModel(DataModel):
-    """ For images/arrays -> FITs files."""
+    """
+    For images/arrays, which default are written to FITS files.
+
+    For 2d arrays: rows , cols
+    For 3d arrays: channels, rows, cols
+    """
     # default suffix for output files of this model
     suffix = ".fits"
 

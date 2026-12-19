@@ -18,7 +18,6 @@ class DecompressNEFHE(Step):
         - metadata: The metadata from the RawFile input, as a TextModel.
     """
     inputs = {"raw": Input(RawFile)}
-
     outputs = {
         "image": ImageModel,
         "metadata": TextModel,

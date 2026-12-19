@@ -132,12 +132,16 @@ class Input:
         hardware_default: keyword for a default file name in a hardware file.
             Ex: 'flat_field' for a flatfield file. Same as hardware_default
             in Param.
+        ndim: Num of dims the step can take for this input. Grayscale is 2,
+            color is 3 ec. Both are acceptable by default.
     """
     def __init__(self,
                  model_type: type[DataModel],
                  required=True,
-                 hardware_default=None
+                 hardware_default=None,
+                 ndim=(2,3),
         ):
         self.model_type = model_type  #TODO: make this attribute name match DataRef
         self.required = required
         self.hardware_default = hardware_default
+        self.ndim = ndim

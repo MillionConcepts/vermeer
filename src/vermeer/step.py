@@ -4,6 +4,7 @@ from typing import Any
 
 from .step_args import MetadataRef
 from .errors import PipelineError
+from .data_model import ImageModel
 
 class Step:
     """
@@ -66,7 +67,9 @@ class Step:
         Collects params in a new dict before passing to process because we
         don't want to overwrite any MetadataRefs with just the value
         """
+
         params = {}
+        # retrieve metadata values & pass all params to the step in params{}
         for name, value in self.param_vals.items():
             if isinstance(value, MetadataRef):
                 metadata_ref = value
@@ -81,6 +84,14 @@ class Step:
                     raise PipelineError(f"Param {name} has a problem: "
                                         f"{problem}")
             params[name] = value
+
+        # check input image dims against allowed num of dims
+        for name, model in inputs.items():
+            if (isinstance(model, ImageModel) and
+                    model.data.ndim not in self.inputs[name].ndim):
+                raise PipelineError(f" Input {name} has {model.data.ndim} axes"
+                                    f" but {self.step_name} only allows "
+                                    f"{self.inputs[name].ndim} axes.")
 
         #TODO: check input and outputs are correct DataModel type.
         results = self.process(**inputs, **params)
@@ -135,7 +146,8 @@ class Step:
                 f"\n    model_type: {step_input.model_type.__name__}"
                 f"\n    required? {required}"
                 f"\n    hardware default: {step_input.hardware_default}")
-
+            if issubclass(step_input.model_type, ImageModel):
+                description.append(f"\n    dimensions: {step_input.ndim}")
         # describe outputs
         description.append("\nOutputs:")
         for name, model_type in cls.outputs.items():
