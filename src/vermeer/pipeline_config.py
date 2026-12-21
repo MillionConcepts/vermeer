@@ -477,7 +477,15 @@ class PipelineConfig:
                                      f" evaluated."
                              )
             return
-        # Get params, inputs, and outputs from the step desc in the config file
+
+        # check any step requirements, like a specific package version etc
+        for problem in step_class.check_requirements():
+            self.add_problem(
+                CALIBRATION_STEPS, step_id, STEP,
+                problem=problem
+            )
+
+        # get params, inputs, and outputs from the step desc in the config file
         # and compare against its step class. Fill defaults where applicable.
         inputs = self.get_inputs(
             step_class,
@@ -797,10 +805,6 @@ class PipelineConfig:
         Return DataRef object in self.manifest if it's a valid input or output.
         Otherwise, returns None.
         """
-        #TODO: add check on DataModel type (image or table) of file / extension
-        # combo of inputs. that's why data_model and extension are inputs here.
-        # or do it in get_inputs.
-
         # check manifest for case in which the input is the output of a
         # previous step
         output_path = (self.run_directory / input_file).resolve()

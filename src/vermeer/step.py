@@ -132,6 +132,17 @@ class Step:
         pass
 
     @classmethod
+    def check_requirements(cls) -> list[str]:
+        """
+        During validation, check for step-specific run requirements, like a
+        specific package version needed for that step.
+
+        Class method because we call it on the class while checking the config,
+        before there is a step instance.
+        """
+        return []
+
+    @classmethod
     def describe(cls) -> str:
         """ Describe a step briefly, including inputs / outputs / params."""
 

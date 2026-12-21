@@ -8,7 +8,37 @@ exposure_time:
   type: float
   fits: EXPTIME
   pds: img:exposure_duration
+  nef: shutter_speed
 observation_time:
   type: str
   fits: DATE-OBS
   pds: start_date_time
+
+bayer_pattern:
+  type: str
+  fits: BAYER
+  nef: bayer_pattern
+white_level:
+  type: int
+  fits: WHITELEV
+  nef: white_level
+iso_speed:
+  type: float
+  fits: ISOSPEED
+  nef: iso_speed
+focal_length:
+  type: float
+  fits: FOCLEN
+  nef: focal_length
+lens_make:
+  type: str
+  fits: LENSMAKE
+  nef: lens_make
+lens_model:
+  type: str
+  fits: LENSMODL
+  nef: lens_model
+libraw_version:
+  type: str
+  fits: LIBRAWV
+  nef: libraw_version
