@@ -387,7 +387,7 @@ class PipelineConfig:
             self.add_problem(
                 CALIBRATION_STEPS, step_id, in_or_par, key,
                 problem=f"{hardware_key} is not a valid key in the hardware "
-                        f"file. "
+                        f"file."
                 )
             return None
         return self.hardware[hardware_key]
@@ -404,7 +404,7 @@ class PipelineConfig:
             self.add_problem(CALIBRATION_STEPS,
                              problem=f"Calibration steps are not written as a "
                                      f"list. See {self.schema_version} schema "
-                                     f"file in {SCHEMA_DIR} "
+                                     f"file in {SCHEMA_DIR}"
                              )
             return []
         if len(cal_steps) == 0:
@@ -600,7 +600,7 @@ class PipelineConfig:
                     CALIBRATION_STEPS, step_id, INPUTS, key,
                     problem=f"{part} isn't a valid mapping for an input. "
                             f"An input written as a mapping has a {FILE} and, "
-                            f"for table inputs, you can indicate {COLUMNS}. "
+                            f"for table inputs, you can indicate {COLUMNS}."
                 )
         if config_input.get(FILE) is None:
             self.add_problem(
@@ -717,6 +717,13 @@ class PipelineConfig:
                 path = self.get_output_path(
                     step_id, key, step_class.outputs[key]
                 )
+            if not path.is_relative_to(self.run_directory.resolve()):
+                self.add_problem(
+                    CALIBRATION_STEPS, step_id, OUTPUTS, key,
+                    problem=f"Outputs must be inside the run directory, not: "
+                            f"{path}."
+                )
+                continue
             if path in self.manifest:
                 prev_dataref = self.manifest[path]
                 if prev_dataref.made_by:

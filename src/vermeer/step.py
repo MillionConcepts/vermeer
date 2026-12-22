@@ -171,7 +171,7 @@ class Step:
                 f"\n    required? {required}"
                 f"\n    hardware default: {step_input.hardware_default}")
             if issubclass(step_input.model_type, ImageModel):
-                description.append(f"\n    dimensions: {step_input.ndim}")
+                description.append(f"    dimensions: {step_input.ndim}")
             if step_input.columns:
                 description.append(
                     f"    columns: {', '.join(step_input.columns)}"

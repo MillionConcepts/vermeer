@@ -36,11 +36,8 @@ def execute_pipeline(
                     f"{config_file.stem}_problems.yml")
         problem_path.write_text(str(config_error), encoding="utf-8",)
         if verbose:
-            print(f"Problems were identified while evaluating the given config"
-                  f" file, {config_file.name}. Problem report written to "
-                  f"{problem_path}. "
-                  f""
-                  f"See the problem report below as well: ")
+            print(f"\nProblems were found in {config_file.name}.\n"
+                  f"A problem report was written to: {problem_path}\n")
             print(config_error.problems)
         return 1
 
@@ -54,9 +51,10 @@ def execute_pipeline(
                                         encoding="utf-8",
                                          )
         if verbose:
-            print(f"The given {config_file} is valid, as far as we can tell "
-                  f"without running the pipeline. The evaluated config was"
-                  f" written out as it will run: {validated_config_path}.")
+            print(f"\n{config_file.name} is valid, as far as we can tell "
+                  f"without running the pipeline.\n"
+                  f"The evaluated config was written to: "
+                  f"{validated_config_path}\n")
         return 0
 
     if run_type == "run":
@@ -80,6 +78,9 @@ def execute_pipeline(
                 pipeline_config.make_config_report(),
                 encoding="utf-8",
             )
+        if failed_steps:
+            # report a run with failures, esp for batch mode
+            return 1
     return 0
 
 
@@ -133,6 +134,7 @@ def run_pipeline(pipeline_config: PipelineConfig, verbose: bool):
                 step.run_log["errors"].append(
                     f"{type(error).__name__}: {error}"
                 )
+                step.run_log["status"] = "FAILED"
                 if verbose:
                     print(f"{step.step_id} failed. See step run_log after "
                           f"pipeline run is complete.")

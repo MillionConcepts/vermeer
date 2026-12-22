@@ -3,18 +3,122 @@ Framework for defining and running calibration pipelines for images.
 
 ### Running via the CLI
 
+#### List Possible Processing Steps
 `vermeer list_steps`: List all available steps with a brief description for each.
 
+```console
+$ vermeer list_steps
+bias_subtraction    Remove the offset (bias) from an ImageModel via a bias frame or value.
+decompress_z9       Decompress an HE* NEF file into an ImageModel and a metadata text file.
+exposure_time       Divide data by the exposure time.
+flat_field          Flat field an image using a pre-existing flat field.
+linearity_lut       Basic correction for image non-linearity using a lookup table (LUT).
+```
+#### Describe a Processing Step's Requirements 
 `vermeer describe STEP_NAME`: Describe a given step, including its inputs, parameters, and outputs.
 
+```console
+$ vermeer describe flat_field
+
+Flat field an image using a pre-existing flat field.
+
+Inputs:
+  image:
+    model_type: ImageModel
+    required? required
+    hardware default: None
+    dimensions: (2, 3)
+  flat:
+    model_type: ImageModel
+    required? required
+    hardware default: flat_field
+    dimensions: (2, 3)
+
+Outputs:
+  image: ImageModel
+
+Params:
+  flat_op:
+    dtype: str
+    required? required
+    default: None
+    hardware default: flat_op
+    options: ('multiply', 'divide')
+```
+
+#### Validate a Pipeline Configuration File 
 `vermeer validate CONFIG_FILE`: Checks the given configuration file against the schema, pipeline version, calibration step inputs, outputs, and parameters for validity. 
   - If there are problems, writes a `*_problems.yml` file next to the input config file. 
   - Otherwise, writes the evaluated `PipelineConfig` as `*_validated.yml` how it would run.
 
+If there are issues, `validate` will alert you to them:
+
+```console
+$ vermeer validate -v z9_test.yml
+
+Problems were found in z9_test.yml.
+A problem report was written to: /home/scientist/vermeer/testing/z9_test_problems.yml
+
+run_ID: 20261222T143246Z
+config_file: /home/scientist/vermeer/testing/z9_test.yml
+pipeline_version: 0.0.0
+problems:
+  calibration_steps:
+    flat1:
+      inputs:
+        image:
+        - File out_linear.fits doesn't exist. Check spelling, directories, or previous
+          step output paths.
+      params:
+        flat_op:
+        - flatoperation is not a valid key in the hardware file.
+```
+Otherwise, it confirms the configuration file will likely run successfully: 
+```console
+$ vermeer validate -v z9_test.yml
+
+z9_test.yml is valid, as far as we can tell without running the pipeline.
+The evaluated config was written to: /home/scientist/vermeer/testing/z9_test_validated.yml
+```
+
+#### Run a Pipeline from a Configuration File 
 `vermeer run CONFIG_FILE`: Runs the same process as `validate` and, if there are no problems, runs the pipeline. The finalized `PipelineConfig` is written as it ran to the run output folder.
 
 where a `CONFIG_FILE` is a YML file modeled after the chosen config schema (see `config_schema` folder)
 
+```console
+$ vermeer run -v z9_test.yml
+Making run dir: output/art002e029783_r20261222T144530Z.
+Running nef_he_decomp, decompress_z9.
+Running linearity, linearity_lut.
+Running labflat, flat_field.
+Running exposure_correction, exposure_time.
+Cleaning up unwanted outputs.
+Writing the config, as it ran, to output/art002e029783_r20261222T144530Z/z9_test_20261222T144530Z.yml.
+```
+The output configuration file in the run folder (`/z9_test_20261222T144530Z.yml` above) contains a run log section
+for each calibration step. See example below. 
+```yaml
+- step_id: exposure_correction
+  step: exposure_time
+  params:
+    exptime: 6.0
+  inputs:
+    image: out_flat1.fits
+  outputs:
+    image: art002e029783_calibrated.fits
+  retain:
+    image: true
+  browse: {}
+  run_log:
+    status: COMPLETED
+    start_time: '2026-12-22T22:45:33.313412+00:00'
+    stop_time: '2026-12-22T22:45:34.448216+00:00'
+    warnings: []
+    errors: []
+```
+
+#### Bulk Run Mode & Verbosity 
 Extras: 
 - `-v`, `--verbose`: Prints what the pipeline is doing to the terminal. 
 -  `-b TABLE`, `--bulk TABLE`: Bulk mode where CONFIG_FILE is a template and TABLE is a CSV, one run per row. 
