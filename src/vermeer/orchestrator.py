@@ -104,7 +104,8 @@ def run_pipeline(pipeline_config: PipelineConfig, verbose: bool):
             print(f"Running {step.step_id}, {step.step_name}.")
 
         # don't bother going further if we know an input won't exist
-        missing = [name for name, (data_ref, ext) in step.input_refs.items()
+        missing = [name for name, (data_ref, ext, column_map)
+                   in step.input_refs.items()
                    if data_ref.made_by in failed_steps]
         if missing:
             failed_steps.add(step.step_id)
@@ -174,7 +175,7 @@ def run_step(step: Step, data: dict, metadata_map: dict, browse: dict):
     """
     # load inputs by looking at each DataRef associated with the given step
     step_inputs = {}
-    for input_name, (input_ref, ext) in step.input_refs.items():
+    for input_name, (input_ref, ext, column_map) in step.input_refs.items():
         if (input_ref, ext) not in data:
             # read each input as the DataModel type the step expects
             model_type = step.inputs[input_name].model_type

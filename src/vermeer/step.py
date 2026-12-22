@@ -4,7 +4,7 @@ from typing import Any
 
 from .step_args import MetadataRef
 from .errors import PipelineError
-from .data_model import ImageModel
+from .data_model import ImageModel, TableModel
 
 class Step:
     """
@@ -15,7 +15,10 @@ class Step:
             between steps when the same step is run multiple times in a config
             file.
         params: Dict of Param objects. All parameters for running the step.
-        input_refs: Input files to run the step.
+        input_refs: Input files to run the step, {input name: (DataRef,
+            extension, column_map)}. column_map is for tables, {vermeer name:
+            name in the file}. Columns not in it are expected to have the
+            vermeer names already.
         output_refs: Output files.
         inherit: What outputs inherit metadata from what inputs.
     """
@@ -93,6 +96,16 @@ class Step:
                                     f" but {self.step_name} only allows "
                                     f"{self.inputs[name].ndim} axes.")
 
+        # table inputs: process sees the step's columns by their vermeer
+        # names, whatever the file calls them
+        for name, model in inputs.items():
+            columns = self.inputs[name].columns
+            if isinstance(model, TableModel) and columns:
+                data_ref, ext, column_map = self.input_refs[name]
+                inputs[name] = with_vermeer_columns(
+                    model, columns, column_map, name
+                )
+
         #TODO: check input and outputs are correct DataModel type.
         results = self.process(**inputs, **params)
 
@@ -159,6 +172,10 @@ class Step:
                 f"\n    hardware default: {step_input.hardware_default}")
             if issubclass(step_input.model_type, ImageModel):
                 description.append(f"\n    dimensions: {step_input.ndim}")
+            if step_input.columns:
+                description.append(
+                    f"    columns: {', '.join(step_input.columns)}"
+                )
         # describe outputs
         description.append("\nOutputs:")
         for name, model_type in cls.outputs.items():
@@ -185,3 +202,54 @@ class Step:
     def summary(cls) -> str:
         """ First line of a step's docstring, for list_steps and describe."""
         return (cls.__doc__ or "").strip().split("\n")[0]
+
+
+def with_vermeer_columns(model, columns, column_map, input_name):
+    """
+    A copy of a TableModel with the step's columns renamed to their vermeer
+    names. A copy, because the same table may be in memory for other steps,
+    which can map its columns differently.
+
+    Arguments:
+        model: the TableModel input.
+        columns: vermeer names of the columns the step uses.
+        column_map: {vermeer name: name in the file} from the config. A
+            column it doesn't map is expected to have the vermeer name.
+        input_name: for error messages.
+    """
+    file_names = {name: column_map.get(name, name) for name in columns}
+    # each column needs its own file column: a column the config doesn't map
+    # uses its own name, so mapping another column to that name would take it
+    users = {}
+    for name, file_name in file_names.items():
+        users.setdefault(file_name, []).append(name)
+    shared = {file_name: names for file_name, names in users.items()
+              if len(names) > 1}
+    if shared:
+        raise PipelineError(
+            f"Input {input_name}: "
+            + "; ".join(f"file column {file_name} is given for "
+                        f"{', '.join(names)}"
+                        for file_name, names in shared.items())
+            + ". Each column needs its own file column."
+        )
+    missing = [file_name for file_name in file_names.values()
+               if file_name not in model.data.columns]
+    if missing:
+        raise PipelineError(
+            f"Input {input_name} has no column(s) {', '.join(missing)}. Its "
+            f"columns are: {', '.join(map(str, model.data.columns))}."
+        )
+    renames = {file_name: name for name, file_name in file_names.items()
+               if file_name != name}
+    # renaming a column to a name another column already has would leave
+    # two columns with that name
+    clashes = [name for name in renames.values()
+               if name in model.data.columns and name not in renames]
+    if clashes:
+        raise PipelineError(
+            f"Input {input_name} already has a column called "
+            f"{', '.join(clashes)}, so another column can't be renamed to it."
+        )
+    return TableModel(model.data.rename(columns=renames), model.metadata,
+                      model.extension)

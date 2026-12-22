@@ -134,14 +134,19 @@ class Input:
             in Param.
         ndim: Num of dims the step can take for this input. Grayscale is 2,
             color is 3 ec. Both are acceptable by default.
+        columns: Required columns in a TableModel input, listed as 'vermeer'
+            names. Column names are checked during a run after loading the
+            table.
     """
     def __init__(self,
                  model_type: type[DataModel],
                  required=True,
                  hardware_default=None,
                  ndim=(2,3),
-        ):
+                 columns=(),
+                 ):
         self.model_type = model_type  #TODO: make this attribute name match DataRef
         self.required = required
         self.hardware_default = hardware_default
         self.ndim = ndim
+        self.columns = columns

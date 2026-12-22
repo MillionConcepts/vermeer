@@ -36,6 +36,8 @@ PARAMS = "params"
 BROWSE = "browse"
 RUN_ID = "run_ID"
 RUN_LOG = "run_log"
+FILE = "file"
+COLUMNS = "columns"
 
 # file / folder names
 RUN_ID_FORMAT = "%Y%m%dT%H%M%SZ"
@@ -535,8 +537,14 @@ class PipelineConfig:
                 )
         cleaned_inputs = {}
         for key, step_input in step_class.inputs.items():
+            column_map = {}
             if key in config_inputs:
                 input_file = config_inputs[key]
+                if isinstance(input_file, dict):
+                    column_map = self.check_columns(
+                        input_file, step_input, step_id, key
+                    )
+                    input_file = input_file.get(FILE)
             elif not step_input.required:
                 # if it's not required, and they don't indicate a file or to
                 # use a hardware default, don't fill it
@@ -549,7 +557,7 @@ class PipelineConfig:
                 self.add_problem(
                     CALIBRATION_STEPS, step_id, INPUTS, key,
                     problem=f"{key} is required input, but was not given, nor"
-                            f"is there a hardware default."
+                            f" is there a hardware default."
                     )
                 continue
             input_file = self.check_hardware(input_file, step_id, INPUTS, key)
@@ -570,8 +578,70 @@ class PipelineConfig:
             if dataref is None:
                 continue
             dataref.used_by.append(step_id)
-            cleaned_inputs[key] = (dataref, extension)
+            cleaned_inputs[key] = (dataref, extension, column_map)
         return cleaned_inputs
+
+    def check_columns(
+        self,
+        config_input,
+        step_input,
+        step_id,
+        key
+    ):
+        """
+        Check inputs that are TableModels for column mappings that map column
+        names from the input table to the column names expected by the step.
+        If no column names are indicated, we assume the column names match
+        those used by the step.
+        """
+        for part in config_input:
+            if part not in (FILE, COLUMNS):
+                self.add_problem(
+                    CALIBRATION_STEPS, step_id, INPUTS, key,
+                    problem=f"{part} isn't a valid mapping for an input. "
+                            f"An input written as a mapping has a {FILE} and, "
+                            f"for table inputs, you can indicate {COLUMNS}. "
+                )
+        if config_input.get(FILE) is None:
+            self.add_problem(
+                CALIBRATION_STEPS, step_id, INPUTS, key,
+                problem=f"An input written as a mapping needs a {FILE}. A "
+                        f"mapping is a key: value pair in a YAML file."
+            )
+
+        columns = config_input.get(COLUMNS) or {}
+        if not isinstance(columns, dict):
+            self.add_problem(
+                CALIBRATION_STEPS, step_id, INPUTS, key,
+                problem=f"{COLUMNS} must map each column name required by the "
+                        f"step to its column name in the table. For example:"
+                        f" 'flux: flux_measurement'."
+            )
+            return {}
+
+        column_map = {}
+        for name, input_col_name in columns.items():
+            if name not in step_input.columns:
+                all_cols = (", ".join(step_input.columns) or
+                            "no cols named by the step")
+                self.add_problem(
+                    CALIBRATION_STEPS, step_id, INPUTS, key,
+                    problem=f"{name} isn't a column this step requires from "
+                            f"{key}. It requires: {all_cols}."
+                )
+            elif not isinstance(input_col_name, str) or not input_col_name:
+                self.add_problem(
+                    CALIBRATION_STEPS, step_id, INPUTS, key,
+                    problem=f"Column {name} must be given the corresponding "
+                            f"column name in the input table, got "
+                            f"{input_col_name!r}."
+                )
+            else:
+                column_map[name] = input_col_name
+        for problem in check_file_columns(step_input.columns, column_map):
+            self.add_problem(CALIBRATION_STEPS, step_id, INPUTS, key,
+                             problem=problem)
+        return column_map
 
     def get_outputs(
             self,
@@ -838,7 +908,7 @@ class PipelineConfig:
         """
         Default output paths are a combo of the step and output key defined
         by step class. Use output prefix at beginning if defined in config
-        file. Suffix is the output model_type's suffix (.fits for images etc).
+        file. Suffix is the output model_type's suffix (.fits for images etc.).
         """
         prefix = getattr(self, OUTPUT_PREFIX, None)
         filename = f"{prefix}_{step_id}_{key}{model_type.suffix}" if prefix \
@@ -969,10 +1039,13 @@ class PipelineConfig:
         config_report[CALIBRATION_STEPS] = []
         for step in self.steps:
             inputs = {}
-            for name, (ref, extension) in step.input_refs.items():
+            for name, (ref, extension, column_map) in step.input_refs.items():
                 path = self.report_path(ref.path)
                 inputs[name] = path if extension is None else \
                     f"{path}[{extension}]"
+                if column_map:
+                    inputs[name] = {FILE: inputs[name],
+                                    COLUMNS: dict(column_map)}
             step_report = {
                 STEP_ID: step.step_id,
                 STEP: step.step_name,
@@ -997,14 +1070,32 @@ class PipelineConfig:
 
     def report_path(self, path):
         """
-        Path to write in the config report: outputs and inputs that were previous
-        outputs are stripped to just the filename so the config output could be run
-        again.
+        Path to write in the config report: outputs and inputs that were
+        previous outputs are stripped to just the filename so the config output
+        could be run again.
         """
         run_directory = self.run_directory.resolve()
         if path.is_relative_to(run_directory):
             return str(path.relative_to(run_directory))
         return str(path)
+
+
+def check_file_columns(columns, column_map):
+    """
+    We rename cols in a copy of the table to match what the processing step
+    calls the columns. Therefore, the same column can't be renamed two
+    different things. If that's something we want in the future, we will need
+    to duplicate the columns and then rename.
+    """
+    users = {}
+    for name in columns:
+        users.setdefault(column_map.get(name, name), []).append(name)
+    return [
+        f"File column {file_name} is given for {', '.join(names)}. Each "
+        f"required step column needs a unique matching column in the input "
+        f"table."
+        for file_name, names in users.items() if len(names) > 1
+    ]
 
 
 def param_for_report(value):
@@ -1024,7 +1115,7 @@ def param_for_report(value):
 
 
 def read_yaml(yaml_path):
-    """Use pyyaml to read in config files, schema files etc in YAML."""
+    """Use pyyaml to read in config files, schema files etc. in YAML."""
     if not yaml_path.is_file():
         raise ConfigError(f"No file was found at: {yaml_path}")
     try:
