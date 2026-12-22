@@ -13,5 +13,6 @@ dependencies:
   - pdr  # for loading files
   - pip
   - pyarrow
+  - pytest
   - pip:
       - -e .
