@@ -119,9 +119,8 @@ for each calibration step. See example below.
 ```
 
 #### Bulk Run Mode & Verbosity 
-Extras: 
 - `-v`, `--verbose`: Prints what the pipeline is doing to the terminal. 
--  `-b TABLE`, `--bulk TABLE`: Bulk mode where CONFIG_FILE is a template and TABLE is a CSV, one run per row. 
+-  `-b TABLE`, `--bulk TABLE`: Bulk mode where CONFIG_FILE is a template and TABLE is a CSV, one run per row. See [Bulk Template Formatting](#bulk-template-formatting) below.
 
 ### Formatting the Configuration File
 
@@ -146,6 +145,19 @@ Column names in the input bulk table should correspond to placeholder words in t
 - placeholder: `"${image}"`
 - placeholder and extension: `"${image}[SCI]"`
 
+For example: 
+```yaml
+  - step_id: exposure_correction
+    step: exposure_time
+    inputs:
+      image: "out_flat_${frame}.fits"
+    params:
+      exptime: ${exptime_again}
+    outputs:
+      image: "${obs_id}_calibrated.fits"
+    retain:
+      image: true
+```
 Where _image_ will need to be a column name in the given bulk run table. Each row of that table constitutes a run. 
 
 ### Writing a Step in the Configuration File 
@@ -158,34 +170,123 @@ calibration_steps:
       image: frame.fits[SCI]
     params:
       flat_op: HARDWARE[flat_op]
+  - step_id: exptime1
+    step: exposure_time
+    inputs:
+      image: example.fits
+    params:
+      exptime: {input: image, key: exposure_time}
     outputs:
-      image: flat1.fits
+      image: calibrated.fits
     retain:
       image: true
+      
 ```
-
 - `step` (required): a processing step name from `vermeer list_steps`
 - `step_id`: a unique string (default `step_{n}`). Useful for differentiating when the same `step` is run multiple times.
-- `retain`: `{output_name: true or false}`. If the written file should be kept after a successful pipeline run.  
+- `retain`: `{output_name: true or false}`. If the written file should be kept after a successful pipeline run.
+- `browse`: If you would like browse images, indicate which outputs 
+  you want browse images of in the same format as `retain`: `{output_name: true or false}`. To output browse images you must have defined your browse image settings under `browse` outside the `calibration_steps`. 
 
 **Input Options**
-- file name: `frame.fits`
-- file name and extension: `frame.fits[SCI]`
-- PDS label and data file: `obs.xml[obs.tif]` or `obs.tif[obs.tif]`
-- hardware key: `HARDWARE[flat_2026b]`, must be a real key in the hardware file at `hardware/{hardware_id}.yml`
-- If not filled in: uses the step's hardware default, if it has one. For example, the flat_field step looks for a `HARDWARE[flat_field]` value.
+
+Ways you can write inputs to a step next to the step's input key: 
+```yaml
+# file name: 
+image: frame.fits
+
+# file name and extension: 
+image: frame.fits[SCI]
+
+# as a mapping:
+image: 
+  file: frame.fits 
+  # or 
+  file: frame.fits[SCI]
+  
+# PDS label and data file: 
+image: obs.xml[obs.tif]
+
+# hardware key to a path for an image, must be a real key in the 
+# hardware file you have designated via the hardware_id config
+image: HARDWARE[flat_2026b]
+image: 
+  file: hardware[flat_2026b]
+# If an input is not filled in the config and required, 
+# vermeer uses the step's hardware default for that input, 
+# if there is one. For example, the flat_field step looks for a 
+# `HARDWARE[flat_field]` value.
+
+# for tables, you can designate the column names that map to 
+# the columns required by a step:
+lut:
+  file: fake_linearity.csv
+  columns:
+    dn: MEASURED_DN
+    corrected_dn: CORR_DN
+```
 
 **Param Options**
-- value of the param's data type: `3.4`
-- hardware key: `HARDWARE[flat_op]`
-- metadata reference: `{input: image, key: exposure_time}`. The key must match a key in the metadata file at `metadata/{metadata_id}.yml`
-- If not filled in: uses the hardware default, then the step default if available
+
+Ways you can write params to a step next to the step's param key:
+```yaml
+# value, must be exactly the param's data type 
+exptime: 3.4
+
+# the flat_op param has two options: 'multiply' or 'divide'
+flat_op: multiply 
+
+# hardware key to a value, must be a real key in the hardware file 
+flat_op: HARDWARE[flat_op]
+
+# metadata reference, read from one of the step's inputs when the step runs.
+# input is the step's input key, and key must be a key in the 
+# metadata map at metadata/{metadata_id}.yml
+exptime: {input: image, key: exposure_time}
+```
+If a param is not filled in the config and required, vermeer uses the step's hardware default for that param, then the step's own default, if there is one. For example, the flat_field step looks for a `HARDWARE[flat_op]` value. If a param is optional and not filled in, it is not set.
 
 **Output Options**
-- file name, not a previous output or input: a FITS file (like `flat1.fits`) for an image, a parquet file for a table.
-- if not given, uses a default 
-- FITS outputs have only one HDU. 
-- FITS outputs have metadata written to their headers. 
+```yaml
+# Ouputs are written as a file name, which is written in the run directory. 
+# It can't be the same as a previous input or output.
+
+# FITS file for an image:
+image: flat1.fits
+
+# parquet file for a table:
+table: stars.parquet
+
+# text file for text:
+metadata: nef_metadata.txt
+
+# If an output is not filled in the config, vermeer names it
+# {output_prefix}_{step_id}_{output key}, plus .fits, .parquet, or .txt.
+# For example: art002e029783_flat1_image.fits
+```
+- FITS outputs have only one HDU.
+- FITS outputs have metadata written to their headers. Parquet and text outputs do not.
+
+### Browse Images 
+Browse image settings are set once in the configuration file and used for all browse images, like so: 
+```yml
+browse:
+  file_format: png
+  resample: bicubic
+  max_size: 1024
+```
+Browse images then have the same filename as their non-browse counterparts, with the extension changed from FITS to your chosen 
+file format. 
+
+Indicate beneath a given step what images you would like browse versions of. 
+```yml
+  - step_id: exposure_correction
+    step: exposure_time
+    inputs:
+      image: out_flat.fits
+    browse:
+      image: true
+```
 
 ### Oddities
 - `None` is not a valid Param value. 
