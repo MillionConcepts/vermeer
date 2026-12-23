@@ -295,6 +295,8 @@ Indicate beneath a given step what images you would like browse versions of.
 - 1e3 is read as a string, YAML needs 1.0e+3.
 - Right now, we are not writing new PDS labels. Only metadata being written is in FITS headers.
 
+
+### Run vs Validate Flow from CLI
 ```mermaid
 ---
 config:
