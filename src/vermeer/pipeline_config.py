@@ -1,7 +1,8 @@
 from pathlib import Path
 import yaml
 import re
-from datetime import datetime
+from datetime import datetime, timezone
+import random
 
 from . import __version__, SCHEMA_DIR, HARDWARE_DIR, METADATA_DIR
 from .errors import ConfigError
@@ -79,9 +80,10 @@ class PipelineConfig:
     """
     def __init__(self, config_file):
 
-        # for now, run ID is just date / time. could have run ID be a
-        # CLI option.
-        self.run_ID = datetime.now().strftime(RUN_ID_FORMAT)
+        # for now, run ID is just date/time and random letters
+        timestamp = datetime.now(timezone.utc).strftime(RUN_ID_FORMAT)
+        suffix = "".join(random.choices("abcdefghijklmnopqrstuvwxyz", k=6))
+        self.run_ID = f"{timestamp}-{suffix}"
 
         # problems found in the input config during verification get saved with
         # keys matching the config structure.
@@ -449,7 +451,7 @@ class PipelineConfig:
                     CALIBRATION_STEPS, step_id, STEP_ID,
                     problem=f"Duplicate step_id assigned for this step, a "
                             f"previous step also used {step[STEP_ID]}. Step"
-                            f"was renamed to {step_id}."
+                            f" was renamed to {step_id}."
                 )
         for key in step.keys():
             if key == RUN_LOG:
@@ -474,7 +476,7 @@ class PipelineConfig:
         step_class = Step.all_steps.get(step_name)
         if step_class is None:
             self.add_problem(CALIBRATION_STEPS, step_id, STEP,
-                             problem=f"'{step_name}' is not a known step "
+                             problem=f"{step_name} is not a known step "
                                      f"subclass. This step will not be further"
                                      f" evaluated."
                              )

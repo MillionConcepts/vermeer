@@ -31,6 +31,7 @@ class BiasSubtraction(Step):
         "bias_level": Param(
             dtype=int,
             param_default=0,
+            required=False,
             hardware_default="bias_level",
             constraints=((lambda x: x >= 0, "0 or more"),),
         ),
@@ -47,17 +48,27 @@ class BiasSubtraction(Step):
     outputs = {"image": ImageModel}
     inherit = {"image": "image"}
 
+    # TODO:the errors raised during proces raise the point that perhaps
+    #   during config checking there should be a check on params that are
+    #   dependent on the other (as in you can't have a bias level AND a frame.
+    #   or perhaps that indicates they should be separate modules.
     def process(self,
                 image: ImageModel,
                 method: str,
-                bias_level: int,
-                bias_frame: ImageModel,
+                bias_level: int | None = None,
+                bias_frame: ImageModel | None = None,
     ):
+        # avoid weird wraparound for dark values
+        data = image.data.astype(np.float32)
         if method == "value":
-            image_debiased = image.data - bias_level
+            if bias_level is None:
+                raise PipelineError("Method 'value' needs a bias_level.")
+            image_debiased = data - bias_level
         elif method == "frame":
-            image_debiased = image.data - bias_frame.data
+            if bias_frame is None:
+                raise PipelineError("Method 'frame' needs a bias_frame.")
+            image_debiased = data - bias_frame.data
         else:
-            # shouldn't get here is config checking went well
+            # shouldn't get here if config checking went well
             raise PipelineError("Image could not be debiased.")
         return {"image": ImageModel(image_debiased)}

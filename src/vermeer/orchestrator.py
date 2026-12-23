@@ -60,7 +60,8 @@ def execute_pipeline(
     if run_type == "run":
         if verbose:
             print(f"Making run dir: {pipeline_config.run_directory}.")
-        pipeline_config.run_directory.mkdir(parents=True)
+        # no overwriting allowed
+        pipeline_config.run_directory.mkdir(parents=True, exist_ok=False)
         ran_config_path = (pipeline_config.run_directory /
                            f"{config_file.stem}_{pipeline_config.run_ID}.yml")
         try:

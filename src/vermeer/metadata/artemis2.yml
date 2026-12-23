@@ -42,3 +42,7 @@ libraw_version:
   type: str
   fits: LIBRAWV
   nef: libraw_version
+bias_level:
+  type: int
+  nef: black_level_ch1 # we may need to define these values per channel eventually
+  fits: BIAS
